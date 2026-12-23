@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import studio, library, wallpaper, hub, store
+from . import studio, library, wallpaper, hub, store, play
 from . import APP_NAME, __version__
 from .engine import MAX_BACKUP_BYTES, ApiError, Engine
 
@@ -205,6 +205,13 @@ class Handler(BaseHTTPRequestHandler):
         if len(segments) < 2 or segments[0] != "api":
             raise ApiError(404, "not_found", "Ressource introuvable.")
         parts = segments[1:]
+        if method == "GET" and len(parts) == 2 and parts[0] == "play-icon":
+            try:
+                data, kind = play.image(parts[1])
+            except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                raise ApiError(404, "icon_missing", "Icône indisponible.") from exc
+            self._send_bytes(200, data, kind)
+            return
         if method == "GET" and len(parts) == 2 and parts[0] == "icons":
             try:
                 data, kind = store.catalog_icon(engine, parts[1])

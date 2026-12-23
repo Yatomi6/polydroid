@@ -204,7 +204,8 @@ class WorkspaceTests(unittest.TestCase):
                 [call.args[0][-2:] for call in run.call_args_list],
             )
 
-    def test_external_catalog(self):
+    @patch("polydroid.play.search", side_effect=OSError("offline"))
+    def test_external_catalog(self, lookup):
         for query, pkg in [
             ("spotify", "com.spotify.music"),
             ("clash royale", "com.supercell.clashroyale"),
@@ -234,3 +235,25 @@ class WorkspaceTests(unittest.TestCase):
                 shell.call_args.args[-3:],
                 ("market://details?id=com.spotify.music", "-p", "com.aurora.store"),
             )
+
+    def test_live_play_results(self):
+        from polydroid import play
+
+        page = """<a href="/store/apps/details?id=org.demo.unlisted" aria-label="Demo"></a><div>
+        <img src="https://play-lh.googleusercontent.com/pcsb/abcd=s128">
+        <div>Demo &amp; Films</div><div>Studio</div><span aria-label="4,2 étoiles sur 5">4,2</span></div>
+        <a href="/store/apps/details?id=org.example.other"><img src="https://example.org/bad=s64">
+        <span>Other</span><span>Company</span></a>"""
+        with patch.object(play, "request", return_value=page.encode()) as request:
+            play.lookup.cache_clear()
+            self.addCleanup(play.lookup.cache_clear)
+            data = store.search(self.e, {"scope": "all", "query": "demo & films"})
+            self.assertTrue(data["live"])
+            self.assertEqual(data["total"], 2)
+            self.assertEqual(data["items"][0]["name"], "Demo & Films")
+            self.assertEqual(data["items"][0]["author"], "Studio")
+            self.assertIn("4,2 ★", data["items"][0]["categories"])
+            self.assertFalse(data["items"][1]["icon"])
+            self.assertIn("demo+%26+films", request.call_args.args[0])
+            store.search(self.e, {"scope": "direct", "query": "local"})
+            self.assertEqual(request.call_count, 1)

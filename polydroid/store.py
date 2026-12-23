@@ -11,7 +11,7 @@ import tempfile
 import threading
 import zipfile
 from pathlib import Path
-from . import library, studio
+from . import library, studio, play
 from .studio import ROOT, require, adb_run
 from .util import atomic_write_json, ensure_private_dir, read_json
 
@@ -222,38 +222,54 @@ def search(e, b):
     data = read_json(repo_path(e, src), {})
     apps = data.get("apps", [])
     scope = b.get("scope", "direct")
-    if scope in ("all", "popular"):
-        extra = [
-            dict(
-                package=a["package"],
-                name=a["name"],
-                categories=[a["category"]],
-                icon={"sha256": a["sha256"]},
-                external=True,
-                summary="Boutique Android",
-            )
-            for a in popular()
-        ]
-        if scope == "popular":
-            apps = extra
-        else:
-            direct = {app["package"] for app in apps}
-            extra = [a for a in extra if a["package"] not in direct]
-            apps = extra[:4] + apps[:20] + extra[4:] + apps[20:]
-    terms = str(b.get("query", "")).lower().split()
-    cat = b.get("category")
+    query = " ".join(str(b.get("query", "")).split())[:160]
+    terms = query.casefold().split()
+    cat = b.get("category") if scope == "direct" else None
     found = [
         a
         for a in apps
         if (not cat or cat in a["categories"])
         and all(
-            t in (a["name"] + " " + a["package"] + " " + a["summary"]).lower()
+            t in (a["name"] + " " + a["package"] + " " + a["summary"]).casefold()
             for t in terms
         )
     ]
+    warning = ""
+    live = False
+    if scope in ("all", "popular", "play"):
+        try:
+            extra = play.search(query)
+            live = True
+        except (ValueError, OSError, subprocess.SubprocessError):
+            warning = "Google Play indisponible. Résultats locaux uniquement."
+            extra = [
+                dict(
+                    package=a["package"],
+                    name=a["name"],
+                    categories=["Hors ligne"],
+                    icon={"sha256": a["sha256"]},
+                    external=True,
+                    summary="Boutique Android",
+                )
+                for a in popular()
+                if all(t in (a["name"] + " " + a["package"]).casefold() for t in terms)
+            ]
+        if scope == "all":
+            direct = {a["package"]: a for a in found}
+            ranked = [direct.pop(a["package"], a) for a in extra]
+            rest = list(direct.values())
+            found = (
+                ranked + rest
+                if query
+                else ranked[:4] + rest[:20] + ranked[4:] + rest[20:]
+            )
+        else:
+            found = extra
     page = max(0, int(b.get("page", 0)))
     return dict(
         source=src,
+        warning=warning,
+        live=live,
         timestamp=data.get("timestamp"),
         categories=sorted({x for a in apps for x in a["categories"]}),
         total=len(found),

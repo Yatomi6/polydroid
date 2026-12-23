@@ -252,9 +252,9 @@ async function commitDefaults(apply) {
   await refresh();
 }
 function appIcon(app) {
-  const sha = app.icon?.sha256;
+  const sha = app.icon?.play || app.icon?.sha256;
   const image = /^[a-f0-9]{64}$/.test(sha)
-    ? `<img loading="lazy" decoding="async" alt="" width="50" height="50" src="/api/icons/${sha}">`
+    ? `<img loading="lazy" decoding="async" alt="" width="50" height="50" src="/api/${app.icon.play ? 'play-icon' : 'icons'}/${sha}">`
     : '';
   return `<span class="marketIcon" aria-hidden="true">${image}${icon('package', 26)}</span>`;
 }
@@ -266,26 +266,62 @@ document.addEventListener(
   true,
 );
 async function marketView() {
-  main.innerHTML = `<section>${header('Catalogue APK', 'APK du dépôt F-Droid et fiches d’applications grand public.', button('repo', 'Dépôt', 'sliders', 'outline') + button('sync', 'Synchroniser', 'refresh', 'primary'))}
- <div class="filterGrid">${field('q', 'Rechercher une application', '', 'search', 'placeholder="Nom, paquet ou description"')}<div id="categories"></div>${targetBar()}</div>
- <div class="spread"><div class="row">${select('scope', 'Source', { all: 'Toutes les sources', popular: 'Grand public', direct: 'APK du dépôt' }, 'all')}${button('findAurora', 'Obtenir Aurora Store', 'download')}</div><small id="shopHint">Les fiches grand public s’ouvrent dans une boutique Android.</small></div>
+  main.innerHTML = `<section>${header('Catalogue APK', 'Recherche publique sur Google Play France et dans le dépôt F-Droid.', button('repo', 'Dépôt', 'sliders', 'outline') + button('sync', 'Synchroniser', 'refresh', 'primary'))}
+ <div class="filterGrid">${field('q', 'Rechercher une application ou un jeu', '', 'search', 'maxlength="160" placeholder="Nom, éditeur ou paquet Android"')}${select('scope', 'Source', { all: 'Toutes les sources', play: 'Google Play', direct: 'APK du dépôt uniquement' }, 'all')}${targetBar()}</div>
+ <div class="spread"><div class="row"><div id="categories"></div>${button('findAurora', 'Obtenir Aurora Store', 'download')}</div><small id="shopHint"></small></div>
  <div id="results">Lecture de l’index…</div></section>`;
   await searchMarket(0);
 }
 let searchToken = 0;
 async function searchMarket(pos) {
+  clearTimeout(qTimer);
   page = pos;
-  const token = ++searchToken;
-  const r = await hub('search', { scope: val('scope'), query: val('q'), category: val('category'), page });
+  const token = ++searchToken,
+    scope = val('scope'),
+    query = val('q').trim(),
+    online = scope !== 'direct';
+  $('#shopHint').textContent = online
+    ? 'Les recherches sont envoyées à Google Play.'
+    : 'Recherche locale dans le dépôt synchronisé.';
+  $('#results').innerHTML =
+    '<p role="status">' + (online ? 'Recherche sur Google Play…' : 'Recherche locale…') + '</p>';
+  const r = await hub('search', { scope, query, category: val('category'), page });
   if (token !== searchToken || !$('#results')) return;
   market = r;
-  if (!$('#category')) $('#categories').innerHTML = picker('category', 'Catégorie', r.categories);
+  if (!online && !$('#category')) $('#categories').innerHTML = picker('category', 'Catégorie', r.categories);
+  const external =
+    online && query
+      ? `<a target="_blank" rel="noopener noreferrer" href="https://play.google.com/store/search?q=${encodeURIComponent(query)}&amp;c=apps&amp;hl=fr&amp;gl=FR">Voir sur Google Play ↗</a>`
+      : '';
+  const paging =
+    r.total > 24
+      ? button('prev', 'Précédent', '', '', !page) +
+        (page + 1) +
+        ' / ' +
+        Math.ceil(r.total / 24) +
+        button('next', 'Suivant', '', '', (page + 1) * 24 >= r.total)
+      : '';
+  const subtitle = online
+    ? r.live
+      ? query
+        ? 'Résultats publics en France'
+        : 'Découvrir les applications'
+      : 'Résultats en cache'
+    : r.timestamp
+      ? 'Index APK du ' + new Date(r.timestamp).toLocaleDateString('fr-FR')
+      : 'Synchronisez le dépôt pour charger les versions.';
   $('#results').innerHTML =
-    `<div class="spread"><div>${section(r.total + ' applications', val('scope') === 'popular' ? 'Sélection grand public' : r.timestamp ? 'Index APK du ' + new Date(r.timestamp).toLocaleDateString('fr-FR') : 'Synchronisez le dépôt pour charger les APK.')}</div><div class="row">${button('prev', 'Précédent', '', '', !page)}${page + 1} / ${Math.max(1, Math.ceil(r.total / 24))}${button('next', 'Suivant', '', '', (page + 1) * 24 >= r.total)}</div></div>` +
+    (r.warning ? note(r.warning) : '') +
+    `<div class="spread"><div>${section(r.total + ' résultat' + (r.total === 1 ? '' : 's'), subtitle)}</div><div class="row">${external}${paging}</div></div>` +
+    (!r.total
+      ? note(
+          'Essayez un autre nom ou l’identifiant exact du paquet. Certaines fiches sont limitées selon le pays ou l’appareil.',
+        )
+      : '') +
     r.items
       .map((a, n) =>
         a.external
-          ? `<div class="kv appRow"><div class="marketIdentity">${appIcon(a)}<div><h3>${esc(a.name)}</h3><small>${esc(a.package)}</small>${chips(a.categories)}</div></div><div class="actions">${button('shop/' + n, 'Choisir la boutique', 'smartphone', 'outline')}</div></div>`
+          ? `<div class="kv appRow"><div class="marketIdentity">${appIcon(a)}<div><h3>${esc(a.name)}</h3><small>${esc(a.package)}</small><p>${esc(a.author)}</p>${chips(a.categories)}</div></div><div class="actions">${button('shop/' + n, 'Choisir la boutique', 'smartphone', 'outline')}</div></div>`
           : `<div class="kv appRow"><div class="marketIdentity">${appIcon(a)}<div><h3>${esc(a.name)}</h3><small>${esc(a.package)}</small><p>${esc(a.summary)}</p>${chips(a.categories)}</div></div><div class="actions">${select('ver' + n, 'Version', Object.fromEntries(a.versions.map((v, k) => [k, (v.version || v.code) + ' · API ' + v.sdk + ' · ' + (v.abi.join(', ') || 'universelle')])), 0)}${button('fetch/' + n, 'Conserver', 'download', 'outline')}${button('fetchUse/' + n, target()?.active ? 'Installer' : 'Préinstaller', 'plus', 'primary', !target())}</div></div>`,
       )
       .join('');
@@ -307,6 +343,7 @@ function chooseShop(n) {
     stack(
       kv('Session', dest.name) +
         kv('Paquet', app.package) +
+        (app.author ? kv('Éditeur', app.author) : '') +
         note(
           'Cette application ne dispose pas ici d’un APK direct. Aurora Store et Google Play utilisent les serveurs Google. La boutique gère la version, les achats éventuels et la confirmation de l’installation.',
         ) +
@@ -1171,10 +1208,14 @@ async function vaultViewTarget() {
 document.addEventListener('input', (e) => {
   const k = e.target.id;
   if (k === 'q') {
+    ++searchToken;
     clearTimeout(qTimer);
-    qTimer = setTimeout(() => {
-      if (view === 'market') task(searchMarket(0));
-    }, 280);
+    qTimer = setTimeout(
+      () => {
+        if (view === 'market') task(searchMarket(0));
+      },
+      val('scope') === 'direct' ? 150 : 550,
+    );
   }
   if (k === 'libQ') drawInventory();
   if (k === 'logFilter')
@@ -1285,3 +1326,10 @@ workspaceActions.fileMenu = (n) => {
     'Appliquer',
   );
 };
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.id === 'q' && e.key === 'Enter' && !e.isComposing) {
+    e.preventDefault();
+    task(searchMarket(0));
+  }
+});
