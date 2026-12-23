@@ -1,0 +1,878 @@
+'use strict';
+const $ = (q) => document.querySelector(q),
+  main = $('main'),
+  dialog = $('dialog');
+const esc = (s) =>
+  String(s ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+const button = (id, label, ico = '', cls = '', disabled = false) =>
+  `<button type="button" class="${cls}" data-do="${esc(id)}" ${disabled ? 'disabled' : ''}>${ico ? icon(ico, 18) : ''}${esc(label)}</button>`;
+const round = (id, label, ico) =>
+  `<button type="button" class="round" data-do="${esc(id)}" title="${esc(label)}" aria-label="${esc(label)}">${icon(ico, 19)}</button>`;
+const field = (key, label, v = '', type = 'text', extra = '') =>
+  `<label>${esc(label)}<input id="${key}" type="${type}" value="${esc(v)}" ${extra}></label>`;
+const options = (values, current) =>
+  Object.entries(values)
+    .map(
+      ([v, s]) => `<option value="${esc(v)}" ${String(current) === v ? 'selected' : ''}>${esc(s)}</option>`,
+    )
+    .join('');
+const select = (key, label, values, current) =>
+  `<label>${esc(label)}<select id="${key}">${options(values, current)}</select></label>`;
+const toggle = (key, title, desc, v) =>
+  `<label class="toggle"><div><h3>${esc(title)}</h3><p>${esc(desc)}</p></div><input id="${key}" type="checkbox" ${v ? 'checked' : ''}></label>`;
+const kv = (title, desc, buttons = '') =>
+  `<div class="kv"><div><h3>${esc(title)}</h3>${desc ? `<p>${esc(desc)}</p>` : ''}</div><div class="actions">${buttons}</div></div>`;
+const note = (s) => `<div class="note">${esc(s)}</div>`;
+const foot = (s) => `<div class="foot">${s}</div>`;
+const empty = (ico, title, desc, cta = '') =>
+  `<div class="empty">${icon(ico, 42)}<h2>${title}</h2><p>${desc}</p>${cta}</div>`;
+const tabs = {
+  home: ['Vue d’ensemble', 'grid'],
+  device: ['Appareil', 'smartphone'],
+  apps: ['Applications', 'package'],
+  macros: ['Macros', 'activity'],
+  system: ['Système', 'cpu'],
+};
+const editions = {
+  host: 'Système installé',
+  VANILLA: 'LineageOS Vanilla',
+  GAPPS: 'LineageOS avec Google',
+  custom: 'Images locales',
+};
+const specs = {
+  model: 'Modèle',
+  manufacturer: 'Fabricant',
+  brand: 'Marque',
+  device: 'Code appareil',
+  product: 'Produit',
+};
+const profiles = {
+  'Pixel 8': ['Pixel 8', 'Google', 'google', 'shiba', 'shiba'],
+  'Pixel 7': ['Pixel 7', 'Google', 'google', 'panther', 'panther'],
+  'Galaxy S23': ['SM-S911B', 'samsung', 'samsung', 'dm1q', 'dm1qxxx'],
+};
+const components = {
+  'com.android.vending': 'Google Play Store',
+  'com.google.android.gms': 'Services Google Play',
+  'com.android.contacts': 'Contacts',
+  'com.android.calendar': 'Agenda',
+  'com.android.deskclock': 'Horloge',
+  'org.lineageos.aperture': 'Appareil photo',
+  'org.lineageos.jelly': 'Navigateur Jelly',
+  'org.lineageos.eleven': 'Musique',
+  'com.android.gallery3d': 'Galerie',
+  'org.lineageos.recorder': 'Enregistreur',
+  'com.android.calculator2': 'Calculatrice',
+};
+let overview,
+  inst,
+  P,
+  id = localStorage.sessionId,
+  view = 'home',
+  mi = 0,
+  dirty = false,
+  playing = false,
+  serial = 0,
+  timer,
+  busy = false;
+const base = () => '/api/instances/' + id;
+async function api(url, body, method = body === undefined ? 'GET' : 'POST') {
+  const raw = body instanceof File;
+  const res = await fetch(url, {
+    method,
+    headers: { 'X-PolyDroid': '1', 'Content-Type': raw ? 'application/octet-stream' : 'application/json' },
+    body: raw ? body : JSON.stringify(body),
+    cache: 'no-store',
+  });
+  const data = await res.json();
+  if (!res.ok) throw Error(data.error?.message || data.message || 'Opération impossible');
+  return data;
+}
+const studio = (op, body = {}) => api(base() + '/studio/' + op, body);
+function toast(text, ms = 4500) {
+  clearTimeout(timer);
+  $('#snack').hidden = false;
+  $('#snack').textContent = text;
+  timer = setTimeout(() => ($('#snack').hidden = true), ms);
+}
+function report(err) {
+  if (dialog.open) $('#problem').textContent = err.message;
+  else toast(err.message, 8500);
+}
+function modal(title, content, action, label, cls = 'primary') {
+  dialog.innerHTML = `<form><h2>${esc(title)}</h2>${content}<p class="error" id="problem"></p>${foot(button('close', 'Annuler') + `<button class="${cls}">${label}</button>`)}</form>`;
+  dialog.showModal();
+  $('dialog form').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const btn = $('dialog button:last-child');
+    btn.disabled = true;
+    try {
+      await action();
+      dialog.close();
+    } catch (e) {
+      report(e);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+}
+const imageName = () => overview.runtime.waydroid.image_label || 'Waydroid';
+const edition = () => (P.os && P.os !== 'host' ? editions[P.os] : imageName());
+const model = () => P.device?.model || 'Waydroid';
+const resolution = () => (P.width && P.height ? P.width + ' × ' + P.height + ' px' : 'Automatique');
+function art() {
+  return `<div class="art"><svg viewBox="0 0 360 380" aria-hidden="true">
+ <defs><clipPath id="wall"><rect x="99" y="34" width="162" height="312" rx="22"/></clipPath></defs>
+ <circle cx="181" cy="188" r="152" fill="#d2e3fc"/><circle cx="51" cy="74" r="11" fill="#fbbc04"/>
+ <path d="M288 301q0-34 34-34 0 34-34 34" fill="#34a853"/><path d="M302 67v38M283 86h38" stroke="#669df6" stroke-width="8" stroke-linecap="round"/>
+ <rect x="98" y="38" width="176" height="326" rx="31" fill="#adc8f4"/><rect x="92" y="27" width="176" height="326" rx="29" fill="#253244"/>
+ <g clip-path="url(#wall)"><rect x="99" y="34" width="162" height="312" fill="#8ab4f8"/>
+ <circle cx="265" cy="75" r="116" fill="#4285f4"/><circle cx="91" cy="306" r="131" fill="#1967d2"/>
+ <circle cx="255" cy="343" r="102" fill="#174ea6"/><path d="M131 202a49 46 0 0 1 98 0Z" fill="#fff"/><path d="m142 147 12 20m64-20-12 20" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+ <g fill="#1967d2"><circle cx="159" cy="184" r="4.3"/><circle cx="201" cy="184" r="4.3"/></g>
+ <rect x="151" y="334" width="58" height="4" rx="2" fill="white"/><circle cx="180" cy="45" r="5" fill="#18202c"/></g>
+ <path d="m52 242 14 14-14 14-14-14Z" fill="#ea4335"/></svg></div>`;
+}
+function nav() {
+  const term = $('.search input').value.toLowerCase();
+  $('nav').innerHTML =
+    button('sessions', 'Mes sessions', 'layers', view === 'sessions' ? 'selected' : '') +
+    button('backups', 'Sauvegardes', 'archive', view === 'backups' ? 'selected' : '') +
+    button('history', 'Activité', 'history', view === 'history' ? 'selected' : '') +
+    '<hr><small>Mes appareils</small>' +
+    (overview.instances
+      .filter((x) => x.name.toLowerCase().includes(term))
+      .map(
+        (x) =>
+          `<button data-do="go/${x.id}" class="${x.id === id && tabs[view] ? 'selected' : ''}">${icon('smartphone')}<span>${esc(x.name)}</span>${x.active ? '<i class="led live"></i>' : ''}</button>`,
+      )
+      .join('') || '<p>Aucune session</p>');
+  $('#tools').innerHTML =
+    `<small>Waydroid ${esc(overview.runtime.waydroid.version || '')}</small>` +
+    round('refresh', 'Actualiser', 'refresh') +
+    round('settings', 'Préférences', 'sliders');
+}
+async function refresh() {
+  overview = (await api('/api/overview')).overview;
+  inst =
+    overview.instances.find((x) => x.id === id) ||
+    overview.instances.find((x) => x.active) ||
+    overview.instances[0];
+  id = inst?.id;
+  P = structuredClone(inst?.studio || {});
+  dirty = false;
+  if (inst) localStorage.sessionId = id;
+  else if (tabs[view]) view = 'sessions';
+  await render();
+}
+function home() {
+  return `<div class="split"><div>${art()}<div class="spec spread"><h2>${esc(model())}</h2>${button('device', 'Configurer', 'pencil')}</div></div>
+ <div><h2>Informations de la session</h2>
+ ${kv('Système', edition(), button('system', 'Gérer'))}
+ ${kv('Affichage', resolution() + (P.dpi ? ' · ' + P.dpi + ' dpi' : ''), button('device', 'Modifier'))}
+ ${kv('Presse-papiers', P.clipboard ? 'Partage bidirectionnel' : 'Partage désactivé', button('system', 'Modifier'))}
+ ${kv('Stockage', inst.size_label + ' utilisés · ' + inst.backups_count + (inst.backups_count > 1 ? ' sauvegardes' : ' sauvegarde'), button('backup', 'Sauvegarder', 'archive', '', !inst.can_backup))}
+ <div class="spread" style="margin-top:24px"><h2>Accès rapide</h2></div>
+ <div class="row" style="margin-top:14px">${button('apps', 'Ajouter des APK', 'upload', 'outline')}${button('macros', 'Créer une macro', 'activity', 'outline')}</div></div></div>
+ ${inst.last_error ? note(inst.last_error) : ''}${inst.notes ? note(inst.notes) : ''}`;
+}
+function device() {
+  const d = P.device || {};
+  return `<div class="split"><div>${art()}<div class="spec"><h2 id="preview">${esc(model())}</h2><p>${esc(resolution())}</p></div></div><div><h2>Profil matériel</h2>
+ <p>Ces valeurs sont déclarées à Android. Le processeur et le GPU restent ceux du PC.</p>
+ <div class="stack">${select('preset', 'Appareil', { host: 'Waydroid par défaut', ...Object.fromEntries(Object.keys(profiles).map((k) => [k, k])), custom: 'Personnalisé' }, P.device ? 'custom' : 'host')}</div>
+ <div class="fields" id="specs" ${P.device ? '' : 'hidden'}>${Object.entries(specs)
+   .map(([k, l]) => field(k, l, d[k] || '', 'text', 'maxlength="32"'))
+   .join('')}</div>
+ <hr><h2>Affichage</h2><div class="fields">${field('width', 'Largeur (px)', P.width || '', 'number', 'placeholder="Auto"')}${field('height', 'Hauteur (px)', P.height || '', 'number', 'placeholder="Auto"')}${field('dpi', 'Densité (dpi)', P.dpi || '', 'number', 'placeholder="Auto"')}${select('format', 'Format', { '': 'Choisir…', '720x1280': 'Téléphone HD', '1080x2400': 'Téléphone FHD+', '1280x800': 'Tablette', '1920x1080': 'Bureau Full HD', '0x0': 'Automatique' }, '')}</div>
+ ${toggle('multi_windows', 'Fenêtres séparées', 'Une fenêtre Hyprland par application.', P.multi_windows)}
+ ${toggle('reverse_scrolling', 'Défilement inversé', 'Inverse le sens de la molette.', P.reverse_scrolling)}
+ ${note('Un modèle personnalisé demande une autorisation système au démarrage. La résolution et les fenêtres peuvent nécessiter un second démarrage.')}
+ ${saveBar()}</div></div>`;
+}
+const saveBar = () => foot(button('save', 'Enregistrer', 'save', 'primary'));
+function system() {
+  return `<div class="split"><div><h2>Image Android</h2><div class="stack">${select('os', 'Édition', { ...editions, host: imageName() }, P.os || 'host')}</div><div id="osInfo">${osInfo(P.os)}</div>
+ ${inst.last_started_at ? note('Le système est fixé après le premier démarrage. Créez une autre session pour changer d’image.') : ''}
+ <h2>Intégration</h2>
+ ${toggle('clipboard', 'Presse-papiers bidirectionnel', 'Partager le texte entre Android et Hyprland dès le prochain démarrage.', P.clipboard)}
+ ${toggle('suspend', 'Mise en veille', 'Suspendre Android en cas d’inactivité.', P.suspend ?? true)}
+ <div class="stack">${field('fake_touch', 'Souris tactile', P.fake_touch, 'text', 'placeholder="com.exemple.*"')}${field('fake_wifi', 'Wi-Fi simulé', P.fake_wifi, 'text', 'placeholder="com.exemple.*"')}</div><p>Paquets séparés par des virgules ou * pour toutes les applications.</p></div>
+ <div><h2>Composants système</h2><p>Ces choix s’appliquent aux paquets présents dans l’image via ADB. Désactiver les services Google peut perturber vos applications.</p>
+ ${Object.entries(components)
+   .map(([pkg, label], n) =>
+     kv(
+       label,
+       pkg,
+       select(
+         'pkg' + n,
+         '',
+         { auto: 'Inchangé', on: 'Activé', off: 'Désactivé' },
+         P.components?.[pkg] === undefined ? 'auto' : P.components[pkg] ? 'on' : 'off',
+       ),
+     ),
+   )
+   .join('')}
+ ${saveBar()}</div></div>`;
+}
+function osInfo(v) {
+  return note(
+    v === 'custom'
+      ? 'Placez system.img et vendor.img compatibles Waydroid dans /var/lib/polydroid-images/custom/ sous propriété root.'
+      : v && v !== 'host'
+        ? 'Le premier lancement télécharge l’image officielle x86_64 (environ 1 Go). Autorisation système requise à chaque lancement.'
+        : 'Utilise les images Waydroid déjà installées sur ce PC.',
+  );
+}
+function collect() {
+  if (view === 'device') {
+    P.device =
+      $('#preset').value === 'host'
+        ? null
+        : Object.fromEntries(Object.keys(specs).map((k) => [k, $('#' + k).value.trim()]));
+    for (const k of ['width', 'height', 'dpi'])
+      if ($('#' + k).value || P[k] !== undefined) P[k] = Number($('#' + k).value);
+    if (Boolean(P.width) !== Boolean(P.height)) throw Error('Indiquez les deux dimensions.');
+    for (const k of ['multi_windows', 'reverse_scrolling']) P[k] = $('#' + k).checked;
+  }
+  if (view === 'system') {
+    P.os = $('#os').value;
+    for (const k of ['clipboard', 'suspend']) P[k] = $('#' + k).checked;
+    for (const k of ['fake_wifi', 'fake_touch']) P[k] = $('#' + k).value.trim();
+    P.components = {};
+    Object.keys(components).forEach((pkg, n) => {
+      let v = $('#pkg' + n).value;
+      if (v !== 'auto') P.components[pkg] = v === 'on';
+    });
+  }
+  if (view === 'macros') collectMacro();
+}
+async function save() {
+  collect();
+  await studio('save', P);
+  inst.studio = structuredClone(P);
+  dirty = false;
+}
+function drop() {
+  return `<div class="drop">${icon('upload', 36)}<h2>Déposez vos APK ici</h2><p>${inst.active ? 'Installation dans la session active' : 'Installation automatique au prochain démarrage'} · 2 Go maximum par fichier</p>${button('pick', 'Choisir des fichiers', 'folder', 'outline')}<input type="file" id="files" hidden multiple accept=".apk"></div>`;
+}
+async function upload(files) {
+  const target = base(),
+    active = inst.active;
+  for (const f of files) {
+    if (!/\.apk$/i.test(f.name)) throw Error('Sélectionnez des fichiers .apk');
+    toast('Import de ' + f.name, 300000);
+    await api(
+      target + (active ? '/apps/install' : '/studio/queue') + '?name=' + encodeURIComponent(f.name),
+      f,
+    );
+  }
+  toast(active ? 'Installation envoyée à Android' : 'APK prêts pour le prochain démarrage');
+  await render();
+}
+async function apps(token) {
+  const [q, a] = await Promise.all([studio('read'), api(base() + '/apps')]);
+  if (token !== serial) return;
+  const list = a.running ? a.apps : a.cached;
+  $('#applist').innerHTML =
+    (q.pending.length
+      ? '<h2>En attente</h2>' +
+        q.pending.map((name, i) => kv(name, '', round('discard/' + i, 'Retirer', 'x'))).join('') +
+        '<hr>'
+      : '') +
+    `<h2>${a.running ? 'Applications installées' : 'Dernières applications connues'}</h2>` +
+    (list
+      .map((x) =>
+        kv(
+          x.name,
+          x.package,
+          a.running
+            ? button('launch/' + x.package, 'Ouvrir', 'play') +
+                round('uninstall/' + x.package, 'Désinstaller', 'trash')
+            : '',
+        ),
+      )
+      .join('') || '<p>Aucune application répertoriée.</p>');
+  inst.pending = q.pending;
+}
+
+const kinds = { tap: 'Clic', hold: 'Appui long', swipe: 'Glissement', key: 'Touche', wait: 'Pause' };
+const keys = [
+  'ENTER',
+  'BACK',
+  'HOME',
+  'SPACE',
+  'TAB',
+  'DEL',
+  'ESCAPE',
+  'DPAD_UP',
+  'DPAD_DOWN',
+  'DPAD_LEFT',
+  'DPAD_RIGHT',
+  'APP_SWITCH',
+  'VOLUME_UP',
+  'VOLUME_DOWN',
+  ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+];
+const macro = () => P.macros?.[mi];
+const makeStep = (type, x = 0, y = 0) => ({ type, x, y, x2: x, y2: y, ms: 500, key: 'ENTER' });
+let capture = '',
+  drag,
+  recording = false,
+  lastEvent = 0;
+function addEvent(step) {
+  collectMacro();
+  const now = performance.now();
+  if (recording && lastEvent)
+    macro().steps.push({
+      ...makeStep('wait'),
+      ms: Math.min(600000, Math.max(1, Math.round(now - lastEvent))),
+    });
+  if (recording) lastEvent = now;
+  macro().steps.push(step);
+  dirty = true;
+  timeline();
+}
+function record(on) {
+  recording = on;
+  lastEvent = 0;
+  const b = document.querySelector('[data-do="record"]');
+  if (!b) return;
+  b.textContent = on ? 'Fin de la saisie (Échap)' : 'Enregistrer les gestes et touches';
+  b.classList.toggle('danger', on);
+  if (on) b.blur();
+}
+document.addEventListener('keydown', (e) => {
+  if (
+    !recording ||
+    dialog.open ||
+    e.target.matches('input,textarea,select') ||
+    e.ctrlKey ||
+    e.metaKey ||
+    e.altKey
+  )
+    return;
+  if (e.key === 'Escape') {
+    record(false);
+    return;
+  }
+  const special = {
+    ArrowUp: 'DPAD_UP',
+    ArrowDown: 'DPAD_DOWN',
+    ArrowLeft: 'DPAD_LEFT',
+    ArrowRight: 'DPAD_RIGHT',
+    Backspace: 'DEL',
+    ' ': 'SPACE',
+  };
+  const k = special[e.key] || e.key.toUpperCase();
+  if (keys.includes(k)) {
+    e.preventDefault();
+    if (!e.repeat) addEvent({ ...makeStep('key'), key: k });
+  }
+});
+window.addEventListener('blur', () => record(false));
+function collectMacro() {
+  if (!macro() || !$('#macroName')) return;
+  macro().name = $('#macroName').value.trim();
+  macro().repeat = Number($('#repeat').value);
+  document
+    .querySelectorAll('.step')
+    .forEach((el, n) =>
+      el
+        .querySelectorAll('[name]')
+        .forEach(
+          (x) =>
+            (macro().steps[n][x.name] = x.type === 'number' ? Number(x.value) : x.value.trim().toUpperCase()),
+        ),
+    );
+}
+function timeline() {
+  const m = macro();
+  $('#timeline').innerHTML =
+    (!m.steps.length ? note('Ajoutez un geste ci-dessous ou cliquez sur une capture Android.') : '') +
+    m.steps
+      .map((s, n) => {
+        const nums =
+          s.type === 'wait'
+            ? ['ms']
+            : s.type === 'key'
+              ? []
+              : ['x', 'y', ...(s.type === 'swipe' ? ['x2', 'y2'] : []), ...(s.type === 'tap' ? [] : ['ms'])];
+        return `<div class="step"><small>${n + 1}</small><select aria-label="Action" data-kind="${n}">${options(kinds, s.type)}</select>
+ ${nums.map((k) => `<label>${k.toUpperCase()}<input type="number" min="0" name="${k}" value="${esc(s[k])}"></label>`).join('')}
+ ${s.type === 'key' ? `<input class="key" list="keys" name="key" aria-label="Touche Android" value="${esc(s.key)}">` : ''}
+ ${n ? round('up/' + n, 'Remonter', 'undo') : ''}${round('copy/' + n, 'Dupliquer', 'copy')}${round('cut/' + n, 'Supprimer', 'trash')}</div>`;
+      })
+      .join('');
+}
+function macros() {
+  P.macros ??= [];
+  if (!P.macros.length) P.macros.push({ name: 'Séquence 1', steps: [], repeat: 1 });
+  if (!macro()) mi = 0;
+  return `<div class="split"><div class="screen">${capture ? `<img src="${capture}" alt="Capture Android" id="shot">` : icon('smartphone', 52)}<p>${inst.active ? 'Cliquez pour ajouter un point ou faites glisser pour tracer un geste.' : 'Démarrez cette session pour capturer son écran et tester les actions.'}</p><small id="coords"></small><small>À la première connexion, ouvrez Android et autorisez le débogage ADB sur ce PC.</small>
+ ${button('capture', 'Capturer l’écran', 'monitor', 'outline', !inst.active)}</div>
+ <div><div class="spread">${select('macroSelect', 'Mes macros', Object.fromEntries(P.macros.map((m, i) => [i, m.name])), mi)}${button('addMacro', 'Nouvelle macro', 'plus')}${round('deleteMacro', 'Supprimer la macro', 'trash')}</div>
+ <div class="fields">${field('macroName', 'Nom', macro().name, 'text', 'maxlength="64"')}${field('repeat', 'Répétitions', macro().repeat, 'number', 'min="1" max="999"')}</div>
+ <div class="spread"><h2>Actions</h2>${button('play', 'Exécuter', 'play', 'primary', !inst.active)}${button('cancel', 'Arrêter', 'square', 'outline')}</div>
+ <div class="stack">${button('record', 'Enregistrer les gestes et touches', 'activity', 'outline')}</div>
+ <p>La saisie enregistre les touches dans cette fenêtre et les gestes sur la capture, avec les pauses entre actions. Échap pour terminer.</p>
+ <div id="timeline"></div><datalist id="keys">${keys.map((k) => `<option value="${k}">`).join('')}</datalist>
+ <div class="row" style="margin-top:16px">${Object.entries(kinds)
+   .map(([k, l]) => button('add/' + k, l, 'plus', 'outline'))
+   .join('')}</div>
+ <p>Coordonnées en pixels Android, durées en millisecondes. Les pauses s’ajoutent au temps de traitement ADB. L’exécution enregistre la macro.</p>${saveBar()}</div></div>`;
+}
+function point(e) {
+  const img = $('#shot'),
+    r = img.getBoundingClientRect();
+  return ['x', 'y'].map((k, n) => {
+    let size = n ? img.naturalHeight : img.naturalWidth;
+    return Math.max(
+      0,
+      Math.min(
+        size - 1,
+        Math.floor(size * (n ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width)),
+      ),
+    );
+  });
+}
+function bindShot() {
+  if (!$('#shot')) return;
+  $('#shot').ondragstart = (e) => e.preventDefault();
+  $('#shot').onpointermove = (e) => ($('#coords').textContent = 'X, Y   ' + point(e).join(', '));
+  $('#shot').onpointerdown = (e) => {
+    drag = point(e);
+    e.target.setPointerCapture(e.pointerId);
+  };
+  $('#shot').onpointerup = (e) => {
+    if (!drag) return;
+    collectMacro();
+    const [x, y] = drag,
+      [x2, y2] = point(e);
+    drag = null;
+    addEvent({ ...makeStep(Math.hypot(x - x2, y - y2) < 4 ? 'tap' : 'swipe', x, y), x2, y2 });
+  };
+}
+function status(x) {
+  return `<span class="chip ${x.active ? 'live' : ''}">${x.active ? 'En cours' : 'Arrêtée'}</span>`;
+}
+function startButton(x) {
+  return x.active
+    ? button('stop/' + x.id, 'Arrêter', 'square', 'outline', !x.can_stop)
+    : button('start/' + x.id, x.switch_needed ? 'Basculer' : 'Démarrer', 'play', 'primary', !x.can_start);
+}
+let backups = [];
+async function render() {
+  const token = ++serial;
+  nav();
+  if (view === 'sessions') {
+    main.innerHTML = `<section><div class="spread"><h1>Mes sessions</h1>${button('new', 'Nouvelle session', 'plus', 'primary')}</div><p>Une seule session Android active à la fois.</p>${overview.active?.external ? note('Session Waydroid extérieure en cours') + button('external', 'Arrêter la session extérieure', 'square') : ''}
+ ${overview.instances.map((x) => kv(x.name, (x.studio?.device?.model || 'Waydroid') + ' · ' + x.size_label, status(x) + button('go/' + x.id, 'Configurer', 'pencil') + startButton(x))).join('') || empty('smartphone', 'Créer votre premier appareil', 'Choisissez son système, ses applications et ses commandes.', button('new', 'Créer une session', 'plus', 'primary'))}</section>`;
+    return;
+  }
+  if (view === 'history') {
+    main.innerHTML =
+      '<section><h1>Activité</h1>' +
+      overview.activity.map((x) => kv(x.message, new Date(x.ts).toLocaleString('fr-FR'))).join('') +
+      '</section>';
+    return;
+  }
+  if (view === 'backups') {
+    const result = await api('/api/backups');
+    if (token !== serial) return;
+    backups = result.backups;
+    main.innerHTML =
+      '<section><h1>Sauvegardes</h1>' +
+      (backups
+        .map((x, n) =>
+          kv(
+            x.instance_name,
+            new Date(x.created_at).toLocaleString('fr-FR') + ' · ' + x.size_label,
+            `<a href="/api/backups/${encodeURIComponent(x.filename)}/download">Télécharger</a>` +
+              button('restore/' + n, 'Restaurer', 'undo') +
+              round('erase/' + n, 'Supprimer', 'trash'),
+          ),
+        )
+        .join('') ||
+        empty(
+          'archive',
+          'Aucune sauvegarde',
+          'Arrêtez une session puis sélectionnez Sauvegarder dans sa vue d’ensemble.',
+        )) +
+      '</section>';
+    return;
+  }
+  main.innerHTML = `<section><div class="spread"><div class="inline"><h1>${esc(inst.name)}</h1>${status(inst)}${round('edit', 'Modifier la session', 'pencil')}</div>
+ <div class="actions">${inst.active ? button('open', 'Ouvrir Android', 'monitor', 'primary') : ''}${startButton(inst)}${round('more', 'Options de session', 'more')}</div></div>
+ ${overview.active?.external ? note('Une session extérieure est en cours. Ouvrez Mes sessions pour la gérer.') : ''}
+ <div class="tabs">${Object.entries(tabs)
+   .map(([k, [label, ico]]) => button(k, label, ico, k === view ? 'selected' : ''))
+   .join('')}</div>
+ <div id="content">${view === 'apps' ? drop() + '<div id="applist">Lecture des applications…</div>' : { home, device, system, macros }[view]()}</div></section>`;
+  if (view === 'apps') await apps(token);
+  if (view === 'macros') {
+    timeline();
+    bindShot();
+  }
+  if (view === 'system') $('#os').disabled = !!inst.last_started_at;
+}
+function create() {
+  modal(
+    'Nouvelle session',
+    field(
+      'name',
+      'Nom de la session',
+      '',
+      'text',
+      'autofocus required maxlength="40" placeholder="Travail, jeux, tests…"',
+    ) +
+      `<div class="stack">${select('edition', 'Système Android', { ...editions, host: imageName() }, 'host')}<div id="osInfo">${osInfo('host')}</div>
+ ${toggle('share', 'Presse-papiers bidirectionnel', 'Autoriser le partage de texte avec Hyprland.', false)}
+ ${field('firstFiles', 'APK à installer au premier démarrage', '', 'file', 'accept=".apk" multiple')}</div>`,
+    async () => {
+      const files = [...$('#firstFiles').files];
+      const result = await api('/api/instances', {
+        name: $('#name').value,
+        profile: { os: $('#edition').value, clipboard: $('#share').checked },
+      });
+      dialog.close();
+      id = result.instance_id;
+      mi = 0;
+      capture = '';
+      view = files.length ? 'apps' : 'device';
+      await refresh();
+      if (files.length) await upload(files);
+    },
+    'Créer la session',
+  );
+}
+function edit() {
+  modal(
+    'Modifier la session',
+    field('name', 'Nom', inst.name, 'text', 'required maxlength="40"') +
+      field('notes', 'Notes', inst.notes) +
+      toggle('openUi', 'Ouvrir Android au démarrage', '', inst.settings.auto_open_ui) +
+      toggle(
+        'rotate',
+        'Rotation automatique',
+        'Renouveler les identifiants au démarrage.',
+        inst.settings.auto_rotate,
+      ),
+    async () => {
+      await api(
+        base(),
+        {
+          name: $('#name').value,
+          notes: $('#notes').value,
+          settings: { auto_open_ui: $('#openUi').checked, auto_rotate: $('#rotate').checked },
+        },
+        'PATCH',
+      );
+      await refresh();
+    },
+    'Enregistrer',
+  );
+}
+async function run(action) {
+  const [op, n] = action.split('/'),
+    index = Number(n);
+  if (op === 'cancel') {
+    await studio('cancel');
+    toast('Arrêt demandé');
+    return;
+  }
+  if (op === 'close') {
+    dialog.close();
+    return;
+  }
+  if (busy || playing) {
+    toast('Une opération est déjà en cours.');
+    return;
+  }
+  if (op === 'record') {
+    record(!recording);
+    return;
+  }
+  if (recording) record(false);
+  if (
+    [
+      'sessions',
+      'backups',
+      'history',
+      'go',
+      'new',
+      'refresh',
+      'edit',
+      'settings',
+      'start',
+      'stop',
+      'more',
+      ...Object.keys(tabs),
+    ].includes(op)
+  ) {
+    if (dirty && !confirm('Quitter sans enregistrer vos modifications ?')) return;
+    dirty = false;
+    P = structuredClone(inst?.studio || {});
+  }
+  if (tabs[op] || ['sessions', 'backups', 'history', 'go'].includes(op)) {
+    if (op === 'go') {
+      id = n;
+      capture = '';
+      mi = 0;
+    }
+    view = op === 'go' ? 'home' : op;
+    main.scrollTop = 0;
+    return refresh();
+  }
+  if (op === 'new') return create();
+  if (op === 'refresh') return refresh();
+  if (op === 'edit') return edit();
+  if (op === 'settings')
+    return modal(
+      'Préférences',
+      toggle(
+        'dnd',
+        'Ne pas déranger',
+        'Suspendre les notifications Omarchy pendant la session.',
+        overview.settings.dnd_on_start,
+      ),
+      async () => {
+        await api('/api/settings', { dnd_on_start: $('#dnd').checked });
+        await refresh();
+      },
+      'Enregistrer',
+    );
+  if (op === 'more')
+    return modal(
+      'Options de session',
+      `<div class="stack">${button('log', 'Journal de démarrage', 'fileText')}${button('rotate', 'Renouveler les identifiants', 'rotate', '', !inst.can_rotate)}${button('delete', 'Supprimer la session', 'trash', 'danger', !inst.can_delete)}</div>`,
+      async () => {},
+      'Fermer',
+    );
+  if (op === 'log') {
+    const data = await api(base() + '/log', {});
+    dialog.close();
+    return modal('Journal', `<pre>${esc(data.text)}</pre>`, async () => {}, 'Fermer');
+  }
+  if (op === 'pick') return $('#files').click();
+  if (op === 'save') {
+    await save();
+    if (
+      inst.active &&
+      view !== 'macros' &&
+      confirm(
+        'Appliquer les réglages disponibles maintenant ? Le modèle et le presse-papiers nécessitent un redémarrage.',
+      )
+    ) {
+      toast('Application des réglages…', 90000);
+      const r = await studio('apply');
+      toast(r.errors.join(' · ') || 'Réglages appliqués');
+    } else toast(view === 'macros' ? 'Macros enregistrées' : 'Profil enregistré pour le prochain démarrage');
+    return refresh();
+  }
+  if (['up', 'copy', 'cut', 'add', 'addMacro', 'deleteMacro', 'capture', 'play'].includes(op)) {
+    record(false);
+    collectMacro();
+    let steps = macro().steps;
+    if (op === 'capture') {
+      toast('Capture en cours…');
+      capture = 'data:image/png;base64,' + (await studio('capture')).png;
+      toast('Capture prête');
+      return render();
+    }
+    if (op === 'play') {
+      playing = true;
+      $('#content').classList.add('playing');
+      try {
+        await save();
+        toast('Lecture de la macro…', 3600000);
+        const r = await studio('play', { index: mi });
+        toast(r.stopped ? 'Lecture interrompue' : 'Lecture terminée');
+      } finally {
+        playing = false;
+        $('#content').classList.remove('playing');
+      }
+      return;
+    }
+    dirty = true;
+    if (op === 'addMacro') {
+      mi = P.macros.length;
+      P.macros.push({ name: 'Séquence ' + (mi + 1), steps: [], repeat: 1 });
+      return render();
+    }
+    if (op === 'deleteMacro') {
+      if (confirm('Supprimer cette macro ?')) {
+        P.macros.splice(mi, 1);
+        mi = 0;
+        await studio('save', P);
+        return refresh();
+      }
+      return;
+    }
+    if (op === 'add') steps.push(makeStep(n));
+    if (op === 'copy') steps.splice(index, 0, structuredClone(steps[index]));
+    if (op === 'up') steps.splice(index - 1, 0, ...steps.splice(index, 1));
+    if (op === 'cut') steps.splice(index, 1);
+    timeline();
+    return;
+  }
+  busy = true;
+  try {
+    let result;
+    if (dialog.open) dialog.close();
+    if (op === 'start') {
+      const x = overview.instances.find((x) => x.id === n);
+      if (x.switch_needed && !confirm('Arrêter la session active et démarrer ' + x.name + ' ?')) return;
+      toast('Démarrage… Une première image peut prendre plusieurs minutes.', 3600000);
+      result = await api('/api/instances/' + n + '/start', { switch: x.switch_needed });
+      id = n;
+      capture = '';
+      if (!tabs[view]) view = 'home';
+    } else if (op === 'stop') {
+      toast('Arrêt…', 60000);
+      await api('/api/instances/' + n + '/stop', {});
+      capture = '';
+    } else if (op === 'external') {
+      if (!confirm('Arrêter la session extérieure ?')) return;
+      await api('/api/external/stop', {});
+    } else if (op === 'open') await api(base() + '/open', {});
+    else if (op === 'discard') await studio('discard', { name: inst.pending[index] });
+    else if (op === 'backup') {
+      toast('Sauvegarde en cours…', 3600000);
+      await api(base() + '/backups', {});
+    } else if (op === 'delete') {
+      if (!confirm('Sauvegarder puis supprimer ' + inst.name + ' et sa file d’APK ?')) return;
+      await api(base() + '?backup=true', {}, 'DELETE');
+      view = 'sessions';
+      capture = '';
+    } else if (op === 'rotate') {
+      if (!confirm('Renouveler les identifiants Android ?')) return;
+      await api(base() + '/rotate-identity', {});
+    } else if (op === 'uninstall') {
+      if (!confirm('Désinstaller ' + n + ' et supprimer ses données ?')) return;
+      await api(base() + '/apps/' + encodeURIComponent(n), {}, 'DELETE');
+    } else if (op === 'launch') await api(base() + '/apps/' + encodeURIComponent(n) + '/launch', {});
+    else if (op === 'restore' || op === 'erase') {
+      if (
+        !confirm(
+          (op === 'erase' ? 'Supprimer la sauvegarde de ' : 'Restaurer la sauvegarde de ') +
+            backups[index].instance_name +
+            ' ?',
+        )
+      )
+        return;
+      const path = '/api/backups/' + encodeURIComponent(backups[index].filename);
+      if (op === 'erase') await api(path, {}, 'DELETE');
+      else await api(path + '/restore', { safety_backup: true });
+    }
+    toast(
+      result?.result?.errors?.join(' · ') ||
+        { start: 'Session démarrée', stop: 'Session arrêtée', backup: 'Sauvegarde créée' }[op] ||
+        'Opération terminée',
+    );
+    await refresh();
+  } catch (err) {
+    await refresh();
+    throw err;
+  } finally {
+    busy = false;
+  }
+}
+function task(p) {
+  p.catch(report);
+}
+document.onclick = (e) => {
+  const b = e.target.closest('[data-do]');
+  if (b) task(run(b.dataset.do));
+};
+document.oninput = (e) => {
+  if (e.target.matches('.search input')) {
+    nav();
+    return;
+  }
+  if (e.target.closest('#content') && ['device', 'macros', 'system'].includes(view)) dirty = true;
+  if (e.target.id === 'model') $('#preview').textContent = e.target.value;
+};
+document.onchange = (e) => {
+  const t = e.target,
+    v = t.value;
+  if (t.id === 'edition' || t.id === 'os') $('#osInfo').innerHTML = osInfo(v);
+  if (t.id === 'preset') {
+    $('#specs').hidden = v === 'host';
+    Object.keys(specs).forEach((k, i) => ($('#' + k).value = profiles[v]?.[i] || P.device?.[k] || ''));
+    $('#preview').textContent = $('#model').value || 'Waydroid';
+  }
+  if (t.id === 'format' && v) {
+    const [w, h] = v.split('x');
+    $('#width').value = +w || '';
+    $('#height').value = +h || '';
+  }
+  if (t.id === 'files' && t.files.length) {
+    task(upload([...t.files]));
+    t.value = '';
+  }
+  if (t.id === 'macroSelect') {
+    record(false);
+    collectMacro();
+    mi = Number(v);
+    task(render());
+  }
+  if (t.dataset.kind !== undefined) {
+    collectMacro();
+    const s = macro().steps[Number(t.dataset.kind)];
+    s.type = v;
+    timeline();
+  }
+};
+document.ondragover = (e) => {
+  e.preventDefault();
+  $('.drop')?.classList.add('over');
+};
+document.ondragleave = () => $('.drop')?.classList.remove('over');
+document.ondrop = (e) => {
+  e.preventDefault();
+  $('.drop')?.classList.remove('over');
+  if ($('.drop') && !dialog.open) task(upload([...e.dataTransfer.files]));
+};
+window.addEventListener('pagehide', () => {
+  if (playing)
+    fetch(base() + '/studio/cancel', {
+      method: 'POST',
+      headers: { 'X-PolyDroid': '1' },
+      keepalive: true,
+    }).catch(() => {});
+});
+window.onbeforeunload = (e) => {
+  if (dirty || playing) {
+    e.preventDefault();
+    e.returnValue = true;
+  }
+};
+$('.search').innerHTML =
+  icon('search', 21) +
+  '<input type="search" aria-label="Rechercher une session" placeholder="Rechercher une session">';
+$('#new').dataset.do = 'new';
+$('#new').prepend(...new DOMParser().parseFromString(icon('plus', 22), 'text/html').body.children);
+task(refresh());
+setInterval(async () => {
+  if (busy || playing || dirty || dialog.open || document.hidden || !overview) return;
+  try {
+    const next = (await api('/api/overview')).overview;
+    if (
+      !busy &&
+      !dirty &&
+      !playing &&
+      !recording &&
+      !dialog.open &&
+      JSON.stringify(next.active) !== JSON.stringify(overview.active)
+    ) {
+      capture = '';
+      await refresh();
+    }
+  } catch {}
+}, 6000);

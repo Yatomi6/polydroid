@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+tools/
+*.apk
+*.img
+*.zip
+*.tar.gz
+.env*
+.local/
+.pytest_cache/
+node_modules/

@@ -1,0 +1,32 @@
+[Unit]
+Description=PolyDroid privileged identity helper
+Documentation=file:///usr/local/share/doc/polydroid/LIMITES-WAYDROID.md
+After=local-fs.target
+ConditionPathExists=/etc/polydroid/owner
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/polydroid/helperd.py
+Restart=on-failure
+RestartSec=2
+RuntimeDirectory=polydroid
+RuntimeDirectoryMode=0755
+StateDirectory=polydroid
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/waydroid /var/lib/polydroid /run/polydroid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target
