@@ -1,6 +1,7 @@
 """Signed F-Droid v2, APK inspection and local split archives."""
 
 import hashlib
+from functools import lru_cache
 import json
 import os
 import re
@@ -31,7 +32,7 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def download(url, dest, limit, expected=None):
+def download(url, dest, limit, expected=None, timeout=240):
     require(
         url.startswith("https://") and not re.search(r"[\s\\]", url),
         "URL HTTPS attendue",
@@ -44,7 +45,7 @@ def download(url, dest, limit, expected=None):
             "--proto",
             "=https",
             "--max-time",
-            "240",
+            str(timeout),
             "--max-filesize",
             str(limit),
             "-o",
@@ -52,7 +53,7 @@ def download(url, dest, limit, expected=None):
             url,
         ],
         capture_output=True,
-        timeout=250,
+        timeout=timeout + 10,
     )
     require(
         not result.returncode,
@@ -114,7 +115,7 @@ def sync(e, source):
             signed["timestamp"] >= old.get("timestamp", 0),
             "Index antérieur à la copie locale.",
         )
-        if signed["timestamp"] != old.get("timestamp"):
+        if signed["timestamp"] != old.get("timestamp") or not old.get("icons"):
             info = signed["index"]
             require(
                 info["name"] == "/index-v2.json" and info["sha256"], "Index v2 absent."
@@ -145,6 +146,7 @@ def sync(e, source):
                     results.append(
                         dict(
                             package=pkg,
+                            icon=icon_info(m),
                             name=local(m.get("name"), pkg),
                             summary=local(m.get("summary")),
                             categories=m.get("categories", []),
@@ -153,9 +155,58 @@ def sync(e, source):
                             ),
                         )
                     )
-            atomic_write_json(path, {"timestamp": signed["timestamp"], "apps": results})
+            atomic_write_json(
+                path, {"timestamp": signed["timestamp"], "apps": results, "icons": True}
+            )
         atomic_write_json(e.home / "repository.json", source)
     return {"ready": True}
+
+
+def icon_info(metadata):
+    ref = local(metadata.get("icon"))
+    if not isinstance(ref, dict):
+        return None
+    name, sha = ref.get("name"), ref.get("sha256")
+    if (
+        not isinstance(name, str)
+        or not re.fullmatch(r"/[\w./=+-]+", name)
+        or ".." in name.split("/")
+    ):
+        return None
+    if not isinstance(sha, str) or not re.fullmatch("[0-9a-f]{64}", sha):
+        return None
+    return {"name": name, "sha256": sha}
+
+
+@lru_cache(maxsize=2)
+def icon_map(index, mtime):
+    return {
+        app["icon"]["sha256"]: app["icon"]["name"]
+        for app in read_json(index, {}).get("apps", [])
+        if app.get("icon")
+    }
+
+
+def catalog_icon(e, sha):
+    src = repo(e)
+    index = repo_path(e, src)
+    name = icon_map(index, index.stat().st_mtime_ns).get(sha)
+    require(name, "Icône absente de l’index.")
+    folder = ensure_private_dir(e.home / "icons")
+    dest = folder / sha
+    if not dest.is_file() or digest(dest) != sha:
+        with tempfile.TemporaryDirectory(dir=folder) as d:
+            tmp = Path(d) / "image"
+            download(src["url"] + name, tmp, 2 * 1024**2, sha, timeout=12)
+            tmp.replace(dest)
+    data = dest.read_bytes()
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return data, "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return data, "image/jpeg"
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return data, "image/webp"
+    require(False, "Format d’icône non pris en charge.")
 
 
 def search(e, b):

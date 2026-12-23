@@ -251,6 +251,20 @@ async function commitDefaults(apply) {
   toast(r.errors?.join(' · ') || 'Réglages communs enregistrés');
   await refresh();
 }
+function appIcon(app) {
+  const sha = app.icon?.sha256;
+  const image = /^[a-f0-9]{64}$/.test(sha)
+    ? `<img loading="lazy" decoding="async" alt="" width="50" height="50" src="/api/icons/${sha}">`
+    : '';
+  return `<span class="marketIcon" aria-hidden="true">${image}${icon('package', 26)}</span>`;
+}
+document.addEventListener(
+  'error',
+  (e) => {
+    if (e.target.matches?.('.marketIcon img')) e.target.remove();
+  },
+  true,
+);
 async function marketView() {
   main.innerHTML = `<section>${header('Catalogue APK', 'Versions disponibles dans le dépôt F-Droid sélectionné.', button('repo', 'Dépôt', 'sliders', 'outline') + button('sync', 'Synchroniser', 'refresh', 'primary'))}
  <div class="filterGrid">${field('q', 'Rechercher une application', '', 'search', 'placeholder="Nom, paquet ou description"')}<div id="categories"></div>${targetBar()}</div>
@@ -270,7 +284,7 @@ async function searchMarket(pos) {
     r.items
       .map(
         (a, n) =>
-          `<div class="kv appRow"><div><h3>${esc(a.name)}</h3><small>${esc(a.package)}</small><p>${esc(a.summary)}</p>${chips(a.categories)}</div><div class="actions">${select('ver' + n, 'Version', Object.fromEntries(a.versions.map((v, k) => [k, (v.version || v.code) + ' · API ' + v.sdk + ' · ' + (v.abi.join(', ') || 'universelle')])), 0)}${button('fetch/' + n, 'Conserver', 'download', 'outline')}${button('fetchUse/' + n, target()?.active ? 'Installer' : 'Préinstaller', 'plus', 'primary', !target())}</div></div>`,
+          `<div class="kv appRow"><div class="marketIdentity">${appIcon(a)}<div><h3>${esc(a.name)}</h3><small>${esc(a.package)}</small><p>${esc(a.summary)}</p>${chips(a.categories)}</div></div><div class="actions">${select('ver' + n, 'Version', Object.fromEntries(a.versions.map((v, k) => [k, (v.version || v.code) + ' · API ' + v.sdk + ' · ' + (v.abi.join(', ') || 'universelle')])), 0)}${button('fetch/' + n, 'Conserver', 'download', 'outline')}${button('fetchUse/' + n, target()?.active ? 'Installer' : 'Préinstaller', 'plus', 'primary', !target())}</div></div>`,
       )
       .join('');
 }
@@ -507,9 +521,15 @@ function speedView() {
         select('perf', 'Profil', perfNames, r.preset || 'free') +
         num('cpu', 'Quota CPU en équivalents de cœur', r.cpu || 0, 0, cfg.cpu) +
         note('Un quota de 2 donne au conteneur le temps de calcul de deux cœurs. Zéro retire la limite.') +
-        num('ram', 'Seuil de mémoire en Mio', r.ram || 0, 0, 65536) +
+        num('ram', 'Mémoire en Mio', r.ram || 0, 0, 65536) +
         note(
           'Au-delà du seuil memory.high, Linux ralentit les allocations et récupère de la mémoire. Ce seuil souple peut être dépassé. Zéro le retire.',
+        ) +
+        toggle(
+          'hardRam',
+          'Plafond strict (memory.max)',
+          'Remplace le seuil souple. Linux peut fermer des applications si la limite est atteinte. Zéro retire le plafond.',
+          r.hard,
         ) +
         toggle('autoRes', 'Appliquer au démarrage', 'Une autorisation Linux sera demandée.', r.auto) +
         editBar(),
@@ -864,7 +884,13 @@ async function saveTool() {
     P.android = { ...P.android, dns: val('dns').trim(), proxy: val('proxy').trim() };
   }
   if (view === 'speed') {
-    P.resources = { cpu: +val('cpu'), ram: +val('ram'), preset: val('perf'), auto: flag('autoRes') };
+    P.resources = {
+      cpu: +val('cpu'),
+      ram: +val('ram'),
+      hard: flag('hardRam'),
+      preset: val('perf'),
+      auto: flag('autoRes'),
+    };
     if (P.resources.cpu > cfg.cpu || (P.resources.ram && P.resources.ram < 1536))
       throw Error('Quota CPU hors limite ou mémoire inférieure à 1 536 Mio.');
     P.android = { ...P.android, animations: val('animations') };

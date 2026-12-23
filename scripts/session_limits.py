@@ -63,9 +63,12 @@ def main(p):
         if ram and ram < 1536:
             raise ValueError("Minimum 1536 Mio")
         cpu = str(cores * 100000) if cores else "max"
+        hard = p.get("hard") is True
+        ceiling = str(ram * 1024**2) if ram else "max"
         for prop, value in [
             ("cpu.max", cpu + " 100000"),
-            ("memory.high", str(ram * 1024**2) if ram else "max"),
+            ("memory.high", "max" if hard else ceiling),
+            ("memory.max", ceiling if hard else "max"),
         ]:
             run(["lxc-cgroup", *LXC, prop, value])
             print(prop, run(["lxc-cgroup", *LXC, prop]).strip())

@@ -148,3 +148,27 @@
     top: 16px;
   }
 }
+.marketIdentity {
+  display: grid;
+  grid-template-columns: 50px minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+.marketIcon {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  background: #edf2fa;
+  color: #536884;
+  border-radius: 13px;
+  overflow: hidden;
+}
+.marketIcon:has(img) {
+  background: transparent;
+}
+.marketIcon img {
+  object-fit: contain;
+}
+.marketIcon img + svg {
+  display: none;
+}

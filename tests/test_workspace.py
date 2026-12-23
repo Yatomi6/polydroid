@@ -150,3 +150,56 @@ class WorkspaceTests(unittest.TestCase):
                     self.e, self.i, [], "module-install", dict(confirm=False)
                 )
             root.assert_not_called()
+
+    def test_signed_catalog_icon_cache(self):
+        import hashlib
+
+        data = b"\x89PNG\r\n\x1a\nexample"
+        sha = hashlib.sha256(data).hexdigest()
+        icon = store.icon_info(
+            {"icon": {"en-US": {"name": "/app/icon=.png", "sha256": sha}}}
+        )
+        self.assertIsNone(
+            store.icon_info({"icon": {"fr": {"name": "/../icon.png", "sha256": sha}}})
+        )
+        atomic_write_json(
+            store.repo_path(self.e, store.OFFICIAL), {"apps": [{"icon": icon}]}
+        )
+
+        def download(url, path, limit, expected, timeout):
+            self.assertEqual(expected, sha)
+            path.write_bytes(data)
+
+        with patch.object(store, "download", side_effect=download) as fetch:
+            for _ in range(2):
+                self.assertEqual(store.catalog_icon(self.e, sha), (data, "image/png"))
+            with self.assertRaises(ApiError):
+                store.catalog_icon(self.e, "0" * 64)
+            fetch.assert_called_once()
+
+    def test_strict_ram_limit(self):
+        from scripts import session_limits
+        from unittest.mock import Mock
+
+        with (
+            patch.object(session_limits.os, "environ", {}),
+            patch.object(session_limits.subprocess, "check_output", return_value="123"),
+            patch.object(
+                session_limits.Path,
+                "read_text",
+                return_value="/instances/0123abcd/xdg/waydroid/data data ",
+            ),
+            patch.object(
+                session_limits.subprocess,
+                "run",
+                return_value=Mock(returncode=0, stdout=""),
+            ) as run,
+            patch("builtins.print"),
+        ):
+            session_limits.main(
+                dict(instance="0123abcd", kind="resources", cpu=0, ram=4096, hard=True)
+            )
+            self.assertIn(
+                ["memory.max", "4294967296"],
+                [call.args[0][-2:] for call in run.call_args_list],
+            )
