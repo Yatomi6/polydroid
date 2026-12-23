@@ -426,6 +426,33 @@ def execute(e, i, op, b):
             "paste-png",
         ):
             return transfer(p, op, b)
+        if op == "listing":
+            store_id = {
+                "aurora": "com.aurora.store",
+                "play": "com.android.vending",
+            }.get(b.get("shop"))
+            require(store_id, "Boutique inconnue.")
+            pkg = package(b.get("package"))
+            require(
+                shell(p, "pm", "path", store_id).startswith("package:"),
+                "Boutique absente de cette session.",
+            )
+            result = shell(
+                p,
+                "am",
+                "start",
+                "-a",
+                "android.intent.action.VIEW",
+                "-d",
+                "market://details?id=" + pkg,
+                "-p",
+                store_id,
+            )
+            require(
+                "Error" not in result,
+                "Impossible d’ouvrir cette fiche dans la boutique.",
+            )
+            return {"text": result}
         if op == "screen":
             require(b["name"] in SCREENS, "Écran inconnu.")
             return {"text": shell(p, "am", "start", "-a", SCREENS[b["name"]])}

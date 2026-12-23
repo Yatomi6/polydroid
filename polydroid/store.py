@@ -187,17 +187,25 @@ def icon_map(index, mtime):
     }
 
 
+@lru_cache(maxsize=1)
+def popular():
+    return read_json(Path(__file__).with_name("popular.json"), [])
+
+
 def catalog_icon(e, sha):
     src = repo(e)
     index = repo_path(e, src)
-    name = icon_map(index, index.stat().st_mtime_ns).get(sha)
-    require(name, "Icône absente de l’index.")
+    url = next((a["url"] for a in popular() if a["sha256"] == sha), None)
+    if not url:
+        name = icon_map(index, index.stat().st_mtime_ns).get(sha)
+        require(name, "Icône absente de l’index.")
+        url = src["url"] + name
     folder = ensure_private_dir(e.home / "icons")
     dest = folder / sha
     if not dest.is_file() or digest(dest) != sha:
         with tempfile.TemporaryDirectory(dir=folder) as d:
             tmp = Path(d) / "image"
-            download(src["url"] + name, tmp, 2 * 1024**2, sha, timeout=12)
+            download(url, tmp, 2 * 1024**2, sha, timeout=12)
             tmp.replace(dest)
     data = dest.read_bytes()
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -213,6 +221,25 @@ def search(e, b):
     src = repo(e)
     data = read_json(repo_path(e, src), {})
     apps = data.get("apps", [])
+    scope = b.get("scope", "direct")
+    if scope in ("all", "popular"):
+        extra = [
+            dict(
+                package=a["package"],
+                name=a["name"],
+                categories=[a["category"]],
+                icon={"sha256": a["sha256"]},
+                external=True,
+                summary="Boutique Android",
+            )
+            for a in popular()
+        ]
+        if scope == "popular":
+            apps = extra
+        else:
+            direct = {app["package"] for app in apps}
+            extra = [a for a in extra if a["package"] not in direct]
+            apps = extra[:4] + apps[:20] + extra[4:] + apps[20:]
     terms = str(b.get("query", "")).lower().split()
     cat = b.get("category")
     found = [

@@ -266,8 +266,9 @@ document.addEventListener(
   true,
 );
 async function marketView() {
-  main.innerHTML = `<section>${header('Catalogue APK', 'Versions disponibles dans le dépôt F-Droid sélectionné.', button('repo', 'Dépôt', 'sliders', 'outline') + button('sync', 'Synchroniser', 'refresh', 'primary'))}
+  main.innerHTML = `<section>${header('Catalogue APK', 'APK du dépôt F-Droid et fiches d’applications grand public.', button('repo', 'Dépôt', 'sliders', 'outline') + button('sync', 'Synchroniser', 'refresh', 'primary'))}
  <div class="filterGrid">${field('q', 'Rechercher une application', '', 'search', 'placeholder="Nom, paquet ou description"')}<div id="categories"></div>${targetBar()}</div>
+ <div class="spread"><div class="row">${select('scope', 'Source', { all: 'Toutes les sources', popular: 'Grand public', direct: 'APK du dépôt' }, 'all')}${button('findAurora', 'Obtenir Aurora Store', 'download')}</div><small id="shopHint">Les fiches grand public s’ouvrent dans une boutique Android.</small></div>
  <div id="results">Lecture de l’index…</div></section>`;
   await searchMarket(0);
 }
@@ -275,18 +276,55 @@ let searchToken = 0;
 async function searchMarket(pos) {
   page = pos;
   const token = ++searchToken;
-  const r = await hub('search', { query: val('q'), category: val('category'), page });
+  const r = await hub('search', { scope: val('scope'), query: val('q'), category: val('category'), page });
   if (token !== searchToken || !$('#results')) return;
   market = r;
   if (!$('#category')) $('#categories').innerHTML = picker('category', 'Catégorie', r.categories);
   $('#results').innerHTML =
-    `<div class="spread"><div>${section(r.total + ' applications', r.timestamp ? r.source.url + ' · ' + new Date(r.timestamp).toLocaleDateString('fr-FR') : 'Synchronisez le dépôt pour charger les versions disponibles.')}</div><div class="row">${button('prev', 'Précédent', '', '', !page)}${page + 1} / ${Math.max(1, Math.ceil(r.total / 24))}${button('next', 'Suivant', '', '', (page + 1) * 24 >= r.total)}</div></div>` +
+    `<div class="spread"><div>${section(r.total + ' applications', val('scope') === 'popular' ? 'Sélection grand public' : r.timestamp ? 'Index APK du ' + new Date(r.timestamp).toLocaleDateString('fr-FR') : 'Synchronisez le dépôt pour charger les APK.')}</div><div class="row">${button('prev', 'Précédent', '', '', !page)}${page + 1} / ${Math.max(1, Math.ceil(r.total / 24))}${button('next', 'Suivant', '', '', (page + 1) * 24 >= r.total)}</div></div>` +
     r.items
-      .map(
-        (a, n) =>
-          `<div class="kv appRow"><div class="marketIdentity">${appIcon(a)}<div><h3>${esc(a.name)}</h3><small>${esc(a.package)}</small><p>${esc(a.summary)}</p>${chips(a.categories)}</div></div><div class="actions">${select('ver' + n, 'Version', Object.fromEntries(a.versions.map((v, k) => [k, (v.version || v.code) + ' · API ' + v.sdk + ' · ' + (v.abi.join(', ') || 'universelle')])), 0)}${button('fetch/' + n, 'Conserver', 'download', 'outline')}${button('fetchUse/' + n, target()?.active ? 'Installer' : 'Préinstaller', 'plus', 'primary', !target())}</div></div>`,
+      .map((a, n) =>
+        a.external
+          ? `<div class="kv appRow"><div class="marketIdentity">${appIcon(a)}<div><h3>${esc(a.name)}</h3><small>${esc(a.package)}</small>${chips(a.categories)}</div></div><div class="actions">${button('shop/' + n, 'Choisir la boutique', 'smartphone', 'outline')}</div></div>`
+          : `<div class="kv appRow"><div class="marketIdentity">${appIcon(a)}<div><h3>${esc(a.name)}</h3><small>${esc(a.package)}</small><p>${esc(a.summary)}</p>${chips(a.categories)}</div></div><div class="actions">${select('ver' + n, 'Version', Object.fromEntries(a.versions.map((v, k) => [k, (v.version || v.code) + ' · API ' + v.sdk + ' · ' + (v.abi.join(', ') || 'universelle')])), 0)}${button('fetch/' + n, 'Conserver', 'download', 'outline')}${button('fetchUse/' + n, target()?.active ? 'Installer' : 'Préinstaller', 'plus', 'primary', !target())}</div></div>`,
       )
       .join('');
+}
+async function findAurora() {
+  dialog.close();
+  $('#scope').value = 'direct';
+  $('#categories').replaceChildren();
+  $('#q').value = 'com.aurora.store';
+  await searchMarket(0);
+  if (!market.items.length) toast('Synchronisez le dépôt officiel F-Droid pour obtenir Aurora Store.');
+}
+function chooseShop(n) {
+  const app = market.items[n],
+    dest = target();
+  if (!dest) throw Error('Créez une session pour ouvrir cette application.');
+  modal(
+    app.name,
+    stack(
+      kv('Session', dest.name) +
+        kv('Paquet', app.package) +
+        note(
+          'Cette application ne dispose pas ici d’un APK direct. Aurora Store et Google Play utilisent les serveurs Google. La boutique gère la version, les achats éventuels et la confirmation de l’installation.',
+        ) +
+        (dest.active
+          ? select('shop', 'Ouvrir la fiche avec', { aurora: 'Aurora Store', play: 'Google Play' }, 'aurora')
+          : note('Démarrez cette session puis revenez dans le catalogue.')) +
+        button('findAurora', 'Obtenir Aurora Store via F-Droid', 'download', 'outline'),
+    ),
+    async () => {
+      if (!dest.active) {
+        dialog.close();
+        return run('go/' + dest.id);
+      }
+      await hub('listing', { id: dest.id, shop: val('shop'), package: app.package });
+      toast('Ouverture demandée dans Android.');
+    },
+    dest.active ? 'Ouvrir la fiche' : 'Voir la session',
+  );
 }
 async function marketInstall(n, use) {
   const a = market.items[n],
@@ -929,6 +967,8 @@ function saveAs(filename, data) {
 let currentLog = '',
   qTimer;
 const workspaceActions = {
+  findAurora,
+  shop: chooseShop,
   clone: cloneForm,
   saveDefaults: () => commitDefaults(false),
   applyDefaults: () => commitDefaults(true),
@@ -1093,6 +1133,10 @@ for (const k of [
 document.addEventListener('change', (e) => {
   const k = e.target.id;
   if (k === 'rootMode' && view === 'access' && !dialog.open) rootInfo();
+  if (k === 'scope') {
+    $('#categories').replaceChildren();
+    task(searchMarket(0));
+  }
   if (k === 'category') task(searchMarket(0));
   if (k === 'destination') {
     deviceInfo = null;

@@ -203,3 +203,34 @@ class WorkspaceTests(unittest.TestCase):
                 ["memory.max", "4294967296"],
                 [call.args[0][-2:] for call in run.call_args_list],
             )
+
+    def test_external_catalog(self):
+        for query, pkg in [
+            ("spotify", "com.spotify.music"),
+            ("clash royale", "com.supercell.clashroyale"),
+        ]:
+            self.assertEqual(
+                store.search(self.e, {"scope": "all", "query": query})["items"][0][
+                    "package"
+                ],
+                pkg,
+            )
+            self.assertFalse(
+                store.search(self.e, {"scope": "direct", "query": query})["items"]
+            )
+        with (
+            patch.object(self.e, "ensure_apps_running"),
+            patch.object(studio, "connect", return_value=[]),
+            patch.object(
+                android, "shell", side_effect=["package:/demo.apk", "Starting"]
+            ) as shell,
+        ):
+            hub.dispatch(
+                self.e,
+                "listing",
+                dict(id=self.i, shop="aurora", package="com.spotify.music"),
+            )
+            self.assertEqual(
+                shell.call_args.args[-3:],
+                ("market://details?id=com.spotify.music", "-p", "com.aurora.store"),
+            )
