@@ -56,7 +56,11 @@ def number(n, low=0, high=16384):
 
 def command(step):
     require(isinstance(step, dict), "Étape invalide")
+    from . import automation
+
     kind = step.get("type")
+    if kind in automation.ADVANCED:
+        return automation.validate(step)
     if kind == "wait":
         return float(number(step.get("ms"), 1, 600000)) / 1000
     if kind == "key":
@@ -94,7 +98,12 @@ def magisk_overlay(workdir):
 def validate(p, meta):
     require(isinstance(p, dict), "Profil invalide")
     require(
-        p.get("os", "host") in ("host", "GAPPS", "VANILLA", "custom"), "Image inconnue"
+        p.get("os", "host") in ("host", "GAPPS", "VANILLA", "custom")
+        or re.fullmatch(
+            r"rom-[a-z0-9_-]{1,48}|(?:VANILLA|GAPPS)-(?:17\.1|18\.1|20\.0)",
+            p.get("os", ""),
+        ),
+        "Image inconnue",
     )
     require(
         p.get("wallpaper", "android") in ("android", "default", "session"),
@@ -105,6 +114,21 @@ def validate(p, meta):
     require(
         root == "inherit" or p.get("os", "host") == "host",
         "Le mode root dépend des images alternatives.",
+    )
+    require(
+        p.get("zygisk", "keep") in ("on", "off", "keep")
+        and p.get("adbMode", "default") in ("root", "unroot", "default"),
+        "Privilèges inconnus.",
+    )
+    require(
+        p.get("windowMode", "unified") in ("unified", "separate"),
+        "Mode de fenêtre inconnu.",
+    )
+    accounts = p.get("accounts", [])
+    require(
+        isinstance(accounts, list)
+        and all(isinstance(a, str) and len(a) <= 254 for a in accounts),
+        "Alias de compte incorrect.",
     )
     hardware = p.get("hardware", {})
     require(
@@ -117,11 +141,17 @@ def validate(p, meta):
         ),
         "Propriété matérielle invalide.",
     )
-    if meta.get("last_started_at"):
+    if meta.get("last_started_at") or meta.get("os_locked"):
         require(
             p.get("os", "host") == meta.get("studio", {}).get("os", "host"),
             "Créez une session pour changer de système sans mélanger les données.",
         )
+    require(
+        p.get("clipMode", "no") in ("no", "import", "export", "yes"),
+        "Presse-papiers invalide.",
+    )
+    for key in ("android", "resources", "network"):
+        require(isinstance(p.get(key, {}), dict), "Profil invalide")
     for key in ("clipboard", "multi_windows", "reverse_scrolling", "suspend"):
         if key in p:
             require(type(p[key]) is bool, "Option invalide")
@@ -170,8 +200,20 @@ def validate(p, meta):
             isinstance(m.get("steps"), list) and len(m["steps"]) <= 500,
             "500 étapes maximum",
         )
+        if m.get("relative"):
+            ref = m.get("reference")
+            require(
+                isinstance(ref, list) and len(ref) == 2,
+                "Résolution de référence absente.",
+            )
+            for v in ref:
+                number(v, 1, 16384)
         for step in m["steps"]:
             command(step)
+            if step["type"] == "jump":
+                number(step["target"], 1, len(m["steps"]))
+            if "otherwise" in step:
+                number(step["otherwise"], 0, len(m["steps"]))
     return p
 
 
@@ -304,9 +346,29 @@ def provision(e, meta):
                 errors.append(path.name + " " + msg[-180:])
         except Exception as exc:
             errors.append(str(exc))
-    if "dpi" in p or p.get("components"):
+    if (
+        "dpi" in p
+        or p.get("components")
+        or p.get("android")
+        or p.get("startShizuku")
+        or any(folder.glob("*.apks"))
+    ):
         check()
         prefix = connect(e)
+        from . import android
+
+        errors.extend(android.install_splits(e, i, prefix))
+        if p.get("android"):
+            android.settings(prefix, p["android"])
+        if p.get("startShizuku"):
+            try:
+                android.shell(
+                    prefix,
+                    "sh",
+                    "/sdcard/Android/data/moe.shizuku.privileged.api/start.sh",
+                )
+            except Exception:
+                errors.append("Shizuku indisponible")
         if "dpi" in p:
             adb_run(prefix, "shell", "wm", "density", str(p["dpi"] or "reset"))
         for pkg, enabled in p.get("components", {}).items():
@@ -337,9 +399,20 @@ def after_start(e, meta):
         "fake_touch",
         "fake_wifi",
     )
-    if not any(k in p for k in (*props, "dpi", "components")) and not any(
-        queue_path(e, i).glob("*.apk")
-    ):
+    if not any(
+        k in p
+        for k in (
+            *props,
+            "dpi",
+            "components",
+            "android",
+            "startShizuku",
+            "network",
+            "resources",
+            "zygisk",
+            "adbMode",
+        )
+    ) and not any(queue_path(e, i).glob("*.apk*")):
         return []
     check = session_guard(e, i)
     deadline = time.monotonic() + 100
@@ -369,10 +442,42 @@ def after_start(e, meta):
             )
             if result.returncode or "ERROR" in result.stderr:
                 errors.append("Réglage refusé · " + key)
-    return errors + provision(e, meta)
+    from . import hub, android
+
+    for kind in ("resources", "network"):
+        if p.get(kind, {}).get("auto"):
+            try:
+                hub.limits(e, i, kind, p[kind])
+            except Exception as exc:
+                errors.append(str(exc))
+    try:
+        errors.extend(provision(e, meta))
+    except Exception as exc:
+        errors.append(str(exc))
+    if p.get("zygisk") in ("on", "off") and p.get("root") == "magisk":
+        try:
+            prefix = connect(e)
+            current = android.root(
+                prefix,
+                "magisk --sqlite \"SELECT value FROM settings WHERE key='zygisk'\"",
+            )
+            desired = p["zygisk"] == "on"
+            if ("value=1" in current) != desired:
+                android.modules(
+                    e, i, prefix, "zygisk", dict(enable=desired, confirm=True)
+                )
+                errors.append("Zygisk modifié, redémarrage nécessaire.")
+        except Exception as exc:
+            errors.append(str(exc))
+    if p.get("adbMode") in ("root", "unroot"):
+        try:
+            errors.append(adb_run(connect(e), p["adbMode"]).decode().strip())
+        except Exception as exc:
+            errors.append(str(exc))
+    return list(filter(None, errors))
 
 
-def play(e, meta, macro):
+def play(e, meta, macro, start=0, single=False):
     i = meta["id"]
     require(macro["steps"], "Ajoutez une étape")
     cancel = threading.Event()
@@ -383,21 +488,10 @@ def play(e, meta, macro):
         check = session_guard(e, i)
         check()
         prefix = connect(e)
-        for _ in range(macro["repeat"]):
-            for step in macro["steps"]:
-                if cancel.is_set():
-                    return {"stopped": True}
-                action = command(step)
-                if isinstance(action, float):
-                    cancel.wait(action)
-                else:
-                    require(
-                        e._procs.get(i) is None or e._procs[i].poll() is None,
-                        "Session terminée",
-                    )
-                    check()
-                    adb_run(prefix, "shell", *action)
-        return {"stopped": cancel.is_set()}
+        from .automation import sequence
+
+        number(start, 0, len(macro["steps"]) - 1)
+        return sequence(e, i, prefix, macro, cancel, check, command, start, single)
     finally:
         with LOCK:
             JOBS.pop(i, None)
@@ -437,7 +531,8 @@ def handle(e, i, op, body, upload=None):
         elif op == "discard":
             name = body.get("name", "")
             require(
-                name == Path(name).name and name.endswith(".apk"), "Fichier invalide"
+                name == Path(name).name and name.endswith((".apk", ".apks")),
+                "Fichier invalide",
             )
             (folder / name).unlink(missing_ok=True)
         elif op != "read":
@@ -485,9 +580,15 @@ def handle(e, i, op, body, upload=None):
             if op == "play":
                 index = body.get("index")
                 number(index, 0, len(p.get("macros", [])) - 1)
-                return play(e, meta, p["macros"][index])
+                return play(
+                    e,
+                    meta,
+                    p["macros"][index],
+                    body.get("start", 0),
+                    body.get("single") is True,
+                )
             require(False, "Action inconnue")
         return {
             "profile": meta.get("studio", {}),
-            "pending": sorted(x.name for x in folder.glob("*.apk")),
+            "pending": sorted(x.name for x in folder.glob("*.apk*")),
         }

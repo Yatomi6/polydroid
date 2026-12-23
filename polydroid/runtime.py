@@ -157,7 +157,7 @@ class WaydroidRuntime:
                 stderr=subprocess.STDOUT,
                 env={**self._env(xdg_data_home),
                      "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "scripts/clipboard"),
-                     "POLYDROID_CLIPBOARD": "yes" if clipboard else "no"},
+                     "POLYDROID_CLIPBOARD": clipboard if isinstance(clipboard,str) else ("yes" if clipboard else "no")},
                 start_new_session=True,
                 close_fds=True,
             )

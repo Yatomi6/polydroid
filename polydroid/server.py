@@ -14,13 +14,15 @@ import mimetypes
 import os
 import re
 import sys
+import subprocess
+import zipfile
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import studio, library, wallpaper
+from . import studio, library, wallpaper, hub
 from . import APP_NAME, __version__
 from .engine import MAX_BACKUP_BYTES, ApiError, Engine
 
@@ -129,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
             length = int(length_header)
         except ValueError as exc:
             raise ApiError(400, "invalid_request", "En-tête Content-Length invalide.") from exc
-        if length < 0 or length > 1_048_576:
+        if length < 0 or length > 8_388_608:
             raise ApiError(413, "request_too_large", "Requête trop volumineuse.")
         if length == 0:
             if allow_empty:
@@ -203,6 +205,13 @@ class Handler(BaseHTTPRequestHandler):
         if len(segments) < 2 or segments[0] != "api":
             raise ApiError(404, "not_found", "Ressource introuvable.")
         parts = segments[1:]
+        if method == "POST" and len(parts) == 2 and parts[0] == "hub":
+            try:
+                result = hub.dispatch(engine, parts[1], self._read_json(allow_empty=True))
+            except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
+                raise ApiError(400, "hub", str(exc)[:350] or "Impossible de réaliser l’action.") from exc
+            self._send_json(200, {"ok": True, **result})
+            return
 
         if (
             method == "POST"

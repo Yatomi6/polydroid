@@ -1,0 +1,150 @@
+.columns,
+.filterGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px;
+}
+.filterGrid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin: 22px 0;
+  padding: 20px;
+  background: #f3f6fc;
+  border-radius: 20px;
+  align-items: end;
+}
+.columns > *,
+.filterGrid > *,
+.appRow > *,
+.fileRow > * {
+  min-width: 0;
+}
+.tag,
+.sourceStrip > div,
+.androidTabs > div,
+[data-seconds] {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 12px;
+  background: #edf2fa;
+  color: #37485e;
+  font-size: 12px;
+}
+[data-seconds] {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+[data-live='true'] {
+  background: #c4eed0;
+  color: #12572e;
+}
+.androidTabs,
+.sourceStrip {
+  display: flex;
+  gap: 8px;
+  overflow: auto;
+  margin: 8px 0 18px;
+}
+.androidTabs > div,
+.sourceStrip > div {
+  flex: none;
+  padding: 2px 6px;
+}
+.androidTabs button {
+  padding: 4px 8px;
+}
+.sourceStrip span {
+  padding: 8px;
+}
+.star {
+  font-size: 26px;
+}
+.fileRow {
+  flex: 1;
+}
+.appRow .actions {
+  max-width: 52%;
+}
+.appRow label {
+  max-width: 250px;
+}
+.browserList {
+  max-height: 50vh;
+  overflow: auto;
+}
+.tabs {
+  gap: clamp(8px, 1.4vw, 25px);
+  flex-wrap: wrap;
+}
+#toolsMenu {
+  width: auto;
+  margin-left: auto;
+  border: 0;
+  background: #e8f0fe;
+  color: #0b57d0;
+  border-radius: 20px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.step .payload {
+  width: 190px;
+  flex: auto;
+}
+.step small {
+  cursor: grab;
+}
+.step:focus-within {
+  background: #f3f7ff;
+}
+#progress {
+  color: #0b57d0;
+}
+.row:has(#cursor) {
+  margin: 12px 0;
+}
+.row:has(#cursor) label {
+  width: 78px;
+}
+#report {
+  max-height: 48vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+#vaultList .kv {
+  flex-wrap: wrap;
+}
+@media (max-width: 1100px) {
+  .filterGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .columns {
+    grid-template-columns: 1fr;
+  }
+  .appRow {
+    flex-wrap: wrap;
+  }
+  .appRow .actions {
+    max-width: 100%;
+  }
+}
+@media (max-width: 670px) {
+  .filterGrid {
+    grid-template-columns: 1fr;
+  }
+  .fileRow {
+    flex-basis: 100%;
+  }
+  #toolsMenu {
+    margin: 0 0 10px;
+  }
+  .appRow label {
+    max-width: 100%;
+  }
+}
+@media (min-width: 930px) {
+  .split > .screen {
+    position: sticky;
+    top: 16px;
+  }
+}

@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""PolyDroid local JSON client. See docs/agents.md."""
+
+import argparse
+import json
+import re
+import sys
+import urllib.request
+import urllib.error
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument(
+    "operation", help="overview, config, report, search, progress, play…"
+)
+parser.add_argument("--id", help="Identifiant de session")
+parser.add_argument("--port", type=int, default=8765)
+parser.add_argument("--data", default="{}", help="Objet JSON")
+parser.add_argument(
+    "--apply",
+    action="store_true",
+    help="Autorise les actions qui modifient une session ou le PC",
+)
+opt = parser.parse_args()
+try:
+    args = json.loads(opt.data)
+except ValueError:
+    parser.error("JSON invalide")
+if not isinstance(args, dict) or "id" in args:
+    parser.error("Objet attendu, utilisez --id pour la cible.")
+if opt.id and not re.fullmatch("[a-f0-9]{8}", opt.id):
+    parser.error("Identifiant invalide.")
+op = opt.operation
+if not re.fullmatch("[a-z-]+", op):
+    parser.error("Opération invalide.")
+read = {
+    "health",
+    "overview",
+    "config",
+    "log",
+    "search",
+    "progress",
+    "report",
+    "files",
+    "versions",
+    "inventory",
+    "shares",
+    "user-apps",
+    "apps",
+}
+if op not in read and not opt.apply:
+    parser.error("Action explicite requise avec --apply")
+if not opt.id and op not in {
+    "health",
+    "overview",
+    "config",
+    "search",
+    "inventory",
+    "sync",
+    "batch",
+    "prefs",
+}:
+    parser.error("--id requis")
+if op in ("overview", "health"):
+    path = op
+elif op in ("start", "stop", "open", "log", "apps", "backups"):
+    path = f"instances/{opt.id}/{op}"
+elif op in ("play", "cancel", "capture", "save", "apply"):
+    path = f"instances/{opt.id}/studio/{op}"
+else:
+    path = "hub/" + op
+    if opt.id:
+        args["id"] = opt.id
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+client = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+
+
+def send(path, data=None):
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{opt.port}/api/" + path,
+        data,
+        headers={"X-PolyDroid": "1", "Content-Type": "application/json"},
+    )
+    with client.open(req, timeout=3700) as response:
+        return json.load(response)
+
+
+try:
+    if send("health").get("app") != "PolyDroid":
+        sys.exit("Service inattendu")
+    data = (
+        None
+        if op in ("overview", "health", "apps", "log")
+        else json.dumps(args).encode()
+    )
+    print(json.dumps(send(path, data), ensure_ascii=False, indent=2))
+except urllib.error.HTTPError as err:
+    sys.exit(err.read(4096).decode(errors="replace"))
+except (OSError, ValueError) as err:
+    sys.exit(str(err))

@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import studio, wallpaper
+from . import studio, wallpaper, fleet
 from . import APP_NAME, __version__
 from .helper_client import HelperClient, HelperError, HelperUnavailable
 from .identity import (
@@ -818,6 +818,7 @@ class Engine:
             if instance_id:
                 try:
                     meta = self._load_meta(instance_id)
+                    meta["seconds"]=meta.get("seconds",0)+fleet.elapsed(active.get("started_at"))
                     meta["last_stopped_at"] = utcnow_iso()
                     self._save_meta(meta)
                     self._invalidate_live(instance_id)
@@ -955,7 +956,7 @@ class Engine:
                 profile = studio.validate(meta.get("studio", {}), meta)
                 with studio.boot(profile):
                     wallpaper.apply(self,instance_id,profile)
-                    proc = self.runtime.start_session_process(xdg, log_path, profile.get("clipboard", False))
+                    proc = self.runtime.start_session_process(xdg, log_path, profile.get("clipMode",profile.get("clipboard", False)))
                     with self._state_lock:
                         self._procs[instance_id] = proc
                     st = self.runtime.wait_until_running()
@@ -1386,7 +1387,12 @@ class Engine:
             self._reconcile()
             meta = self._load_meta(instance_id)
             self._ensure_running(meta)
-            ok, message = self.runtime.app_launch(self._xdg_dir(instance_id), package)
+            if meta.get("studio",{}).get("windowMode")=="unified" and self.runtime.binary=="/usr/bin/waydroid":
+                studio.session_guard(self,instance_id)()
+                result=subprocess.run(["/usr/bin/python3",str(studio.ROOT/"scripts/unified.py"),"app","launch",package],env=self.runtime._env(self._xdg_dir(instance_id)),capture_output=True,timeout=35,text=True)
+                ok,message=result.returncode==0,result.stderr
+            else:
+                ok, message = self.runtime.app_launch(self._xdg_dir(instance_id), package)
             if not ok:
                 raise ApiError(502, "app_launch_failed", "Impossible de lancer l'application : " + summarize_error(message))
             return {"launched": package}
@@ -1537,6 +1543,8 @@ class Engine:
                 "last_started_at": meta.get("last_started_at"),
                 "last_stopped_at": meta.get("last_stopped_at"),
                 "last_error": meta.get("last_error"),
+                "seconds":meta.get("seconds",0)+(fleet.elapsed(active_record.get("started_at")) if is_active else 0),
+                "os_locked":bool(meta.get("last_started_at") or meta.get("os_locked")),
                 "active_since": active_record.get("started_at") if is_active else None,
                 "settings": copy.deepcopy(meta["settings"]),
                 "identity": identity_for_display(meta["identity"], live),

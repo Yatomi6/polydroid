@@ -4,6 +4,12 @@ Gestionnaire de sessions Waydroid pour Hyprland et Omarchy. L’interface en fra
 
 ![Vue d’ensemble d’une session de démonstration](docs/overview.png)
 
+## Version 3.0
+
+Le [guide des sessions et des outils](docs/version-3.md) présente les trois modes de clonage, les réglages communs, le catalogue F-Droid, les versions d’APK et les images Android. Le menu **Outils de la session** regroupe les fichiers, les privilèges, les modules Magisk, les performances, le réseau, les fenêtres et le diagnostic.
+
+Le [guide pour les agents](docs/agents.md) décrit le client local `scripts/pdctl`, les commandes de lecture et les opérations sur les sessions.
+
 ## Installation
 
 Prévoir Waydroid initialisé avec les images standard dans `/var/lib/waydroid/images`, une session Wayland, Python 3.11 ou plus récent avec les liaisons D-Bus et Chrome ou Chromium. Sous Arch Linux, les paquets `android-tools`, `python-dbus`, `wl-clipboard` et `polkit` fournissent les fonctions optionnelles. Les profils privilégiés demandent aussi un agent graphique Polkit en cours d’exécution.
@@ -11,9 +17,12 @@ Prévoir Waydroid initialisé avec les images standard dans `/var/lib/waydroid/i
 ```bash
 git clone https://github.com/Yatomi6/polydroid.git
 cd polydroid
+./scripts/install-analysis.sh
 ./scripts/install-desktop.sh
 ./scripts/run.sh
 ```
+
+L’analyse des APK et les actions visuelles nécessitent `uv` pour installer l’environnement isolé dans `tools/analysis`. Le catalogue utilise curl et un JDK 17 ou supérieur. Prévoir Zenity pour les sélecteurs, Tesseract et les données de langue anglaise pour l’OCR. Les réglages de conteneur utilisent LXC, les cgroups v2, nsenter, nftables et tc avec netem. Les autorisations privilégiées sont demandées uniquement au moment de leur utilisation.
 
 Le raccourci **PolyDroid** et la commande `~/.local/bin/polydroid` pointent vers ce dossier. Relancer le script d’installation si le dépôt change de place. Pour un essai sans installation, lancer directement `./scripts/run.sh`.
 
@@ -28,6 +37,8 @@ Le raccourci **PolyDroid** et la commande `~/.local/bin/polydroid` pointent vers
 ## Macros
 
 Capturer l’écran puis cliquer ou faire glisser sur l’image pour ajouter des gestes en pixels Android. La capture est fixe et reste en mémoire dans la fenêtre. La renouveler quand le contenu de l’écran change. Le bouton d’enregistrement mesure les intervalles entre les gestes et les touches saisies **dans PolyDroid**. Échap ou une perte de focus termine cette saisie. Aucune écoute globale du clavier.
+
+Le studio permet de déplacer des actions par glisser-déposer, de les exporter en JSON et de les relire pas à pas. Maj + clic relève une couleur. Les conditions sur image, texte OCR ou élément Android disposent d’un délai et d’une destination de repli. Les points d’arrêt rendent la main avant de continuer. Vérifier les destinations après déplacement et inspecter toute macro importée avant lecture.
 
 Ajouter, dupliquer, remonter ou retirer des actions. Pour une touche, saisir son nom Android sans le préfixe KEYCODE_, par exemple ENTER ou DPAD_DOWN. Exécuter envoie les événements via ADB à la session sélectionnée. Les délais sont exprimés en millisecondes et le temps de traitement s’y ajoute. Arrêter interrompt les pauses et la suite de la séquence après le geste en cours. Laisser la fenêtre ouverte pendant la lecture. Le réseau Waydroid standard 192.168.240.0/24 est attendu.
 

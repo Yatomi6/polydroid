@@ -20,15 +20,25 @@ CACHE = Path("/var/lib/polydroid-images")
 
 
 def image(flavor):
-    if flavor not in ("VANILLA", "GAPPS"):
+    variant, _, version = flavor.partition("-")
+    if variant not in ("VANILLA", "GAPPS") or version not in (
+        "",
+        "17.1",
+        "18.1",
+        "20.0",
+    ):
         raise ValueError("Édition inconnue")
     folder = CACHE / flavor
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / "system.img"
     if not target.is_file():
-        url = f"https://ota.waydro.id/system/lineage/waydroid_x86_64/{flavor}.json"
+        url = f"https://ota.waydro.id/system/lineage/waydroid_x86_64/{variant}.json"
         with urllib.request.urlopen(url, timeout=30) as reply:
-            item = json.load(reply)["response"][0]
+            item = next(
+                r
+                for r in json.load(reply)["response"]
+                if not version or r["version"] == version
+            )
         if not item["url"].startswith("https://sourceforge.net/projects/waydroid/"):
             raise ValueError("Source OTA inconnue")
         with tempfile.TemporaryFile(dir=folder) as archive:
@@ -106,12 +116,19 @@ def main(profile):
             subprocess.run(["mount", "-o", "remount,bind,ro", dst], check=True)
 
         if variant != "host":
-            if variant == "custom":
-                folder = CACHE / "custom"
+            if variant == "custom" or re.fullmatch("rom-[a-z0-9_-]{1,48}", variant):
+                folder = CACHE / variant
+                if (
+                    folder.is_symlink()
+                    or folder.stat().st_uid
+                    or folder.stat().st_mode & 0o022
+                ):
+                    raise ValueError("Dossier d’image non protégé")
                 for name in ("system.img", "vendor.img"):
                     path = folder / name
                     if (
                         not path.is_file()
+                        or path.is_symlink()
                         or path.stat().st_uid
                         or path.stat().st_mode & 0o022
                     ):
@@ -130,7 +147,8 @@ def main(profile):
             cfg.write(output)
             expose("waydroid.cfg", output.getvalue())
         lines = extra_properties(
-            profile.get("hardware", {}), clean and variant != "custom"
+            profile.get("hardware", {}),
+            clean and variant != "custom" and not variant.startswith("rom-"),
         )
         if profile.get("device"):
             lines.extend(properties(profile["device"]))

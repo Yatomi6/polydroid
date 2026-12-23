@@ -57,6 +57,12 @@ const profiles = {
   'Galaxy S23': ['SM-S911B', 'samsung', 'samsung', 'dm1q', 'dm1qxxx'],
 };
 const components = {
+  'com.android.camera2': 'Caméra AOSP',
+  'com.android.email': 'Courriel',
+  'com.android.music': 'Musique AOSP',
+  'com.android.soundrecorder': 'Enregistreur AOSP',
+  'com.android.browser': 'Navigateur AOSP',
+  'com.android.chrome': 'Chrome',
   'com.android.vending': 'Google Play Store',
   'com.google.android.gms': 'Services Google Play',
   'com.android.contacts': 'Contacts',
@@ -106,6 +112,9 @@ function report(err) {
 }
 function modal(title, content, action, label, cls = 'primary') {
   dialog.innerHTML = `<form><h2>${esc(title)}</h2>${content}<p class="error" id="problem"></p>${foot(button('close', 'Annuler') + `<button class="${cls}">${label}</button>`)}</form>`;
+  dialog.onclose = () => {
+    if (!dialog.open) dialog.replaceChildren();
+  };
   dialog.showModal();
   $('dialog form').onsubmit = async (ev) => {
     ev.preventDefault();
@@ -142,6 +151,9 @@ function nav() {
   const term = $('.search input').value.toLowerCase();
   $('nav').innerHTML =
     button('sessions', 'Mes sessions', 'layers', view === 'sessions' ? 'selected' : '') +
+    Object.entries(spaces)
+      .map(([k, [name, ico]]) => button(k, name, ico, k === view ? 'selected' : ''))
+      .join('') +
     button('backups', 'Sauvegardes', 'archive', view === 'backups' ? 'selected' : '') +
     button('history', 'Activité', 'history', view === 'history' ? 'selected' : '') +
     '<hr><small>Mes appareils</small>' +
@@ -149,7 +161,7 @@ function nav() {
       .filter((x) => x.name.toLowerCase().includes(term))
       .map(
         (x) =>
-          `<button data-do="go/${x.id}" class="${x.id === id && tabs[view] ? 'selected' : ''}">${icon('smartphone')}<span>${esc(x.name)}</span>${x.active ? '<i class="led live"></i>' : ''}</button>`,
+          `<button data-do="go/${x.id}" class="${x.id === id && tabset(view) ? 'selected' : ''}">${icon('smartphone')}<span>${esc(x.name)}</span>${x.active ? '<i class="led live"></i>' : ''}</button>`,
       )
       .join('') || '<p>Aucune session</p>');
   $('#tools').innerHTML =
@@ -159,6 +171,7 @@ function nav() {
 }
 async function refresh() {
   overview = (await api('/api/overview')).overview;
+  await updateCfg();
   inst =
     overview.instances.find((x) => x.id === id) ||
     overview.instances.find((x) => x.active) ||
@@ -167,19 +180,19 @@ async function refresh() {
   P = structuredClone(inst?.studio || {});
   dirty = false;
   if (inst) localStorage.sessionId = id;
-  else if (tabs[view]) view = 'sessions';
+  else if (tabset(view)) view = 'sessions';
   await render();
 }
 function home() {
   return `<div class="split"><div>${art()}<div class="spec spread"><h2>${esc(model())}</h2>${button('device', 'Configurer', 'pencil')}</div></div>
- <div><h2>Informations de la session</h2>
+ <div><div class="spread"><h2>Informations de la session</h2>${button('clone', 'Dupliquer', 'copy', 'outline', inst.active)}</div><div class="spread">Temps cumulé ${timerHtml(inst)}</div>
  ${kv('Système', edition(), button('system', 'Gérer'))}
- ${kv('Root Android', rootOptions[P.root || 'inherit'], button('system', 'Configurer'))}
+ ${kv('Root Android', rootOptions[P.root || 'inherit'], button('access', 'Configurer'))}
  ${kv('Affichage', resolution() + (P.dpi ? ' · ' + P.dpi + ' dpi' : ''), button('device', 'Modifier'))}
- ${kv('Presse-papiers', P.clipboard ? 'Partage bidirectionnel' : 'Partage désactivé', button('system', 'Modifier'))}
+ ${kv('Presse-papiers', clipModes[P.clipMode || (P.clipboard ? 'yes' : 'no')], button('windows', 'Modifier'))}
  ${kv('Stockage', inst.size_label + ' utilisés · ' + inst.backups_count + (inst.backups_count > 1 ? ' sauvegardes' : ' sauvegarde'), button('backup', 'Sauvegarder', 'archive', '', !inst.can_backup))}
  <div class="spread" style="margin-top:24px"><h2>Accès rapide</h2></div>
- <div class="row" style="margin-top:14px">${button('apps', 'Ajouter des APK', 'upload', 'outline')}${button('macros', 'Créer une macro', 'activity', 'outline')}</div></div></div>
+ <div class="row" style="margin-top:14px">${button('apps', 'Ajouter des APK', 'upload', 'outline')}${button('macros', 'Créer une macro', 'activity', 'outline')}${button('files', 'Fichiers', 'folder', 'outline')}${button('access', 'Modules', 'shield', 'outline')}${button('speed', 'Performances', 'cpu', 'outline')}${button('net', 'Réseau', 'wifi', 'outline')}${button('debug', 'Diagnostic', 'terminal', 'outline')}</div></div></div>
  ${inst.last_error ? note(inst.last_error) : ''}${inst.notes ? note(inst.notes) : ''}`;
 }
 function device() {
@@ -206,7 +219,7 @@ function system() {
   return `<div class="split"><div><h2>Image Android</h2><div class="stack">${select('os', 'Édition', { ...editions, host: imageName() }, P.os || 'host')}</div><div id="osInfo">${osInfo(P.os)}</div>
  ${inst.last_started_at ? note('Le système est fixé après le premier démarrage. Créez une autre session pour changer d’image.') : ''}
  ${rootPicker(P.os, P.root)} <h2>Intégration</h2>
- ${toggle('clipboard', 'Presse-papiers bidirectionnel', 'Partager le texte entre Android et Hyprland dès le prochain démarrage.', P.clipboard)}
+ ${select('systemClip', 'Presse-papiers texte', clipModes, P.clipMode || (P.clipboard ? 'yes' : 'no'))}
  ${toggle('suspend', 'Mise en veille', 'Suspendre Android en cas d’inactivité.', P.suspend ?? true)}
  <div class="stack">${field('fake_touch', 'Souris tactile', P.fake_touch, 'text', 'placeholder="com.exemple.*"')}${field('fake_wifi', 'Wi-Fi simulé', P.fake_wifi, 'text', 'placeholder="com.exemple.*"')}</div><p>Paquets séparés par des virgules ou * pour toutes les applications.</p></div>
  <div><h2>Composants système</h2><p>Ces choix s’appliquent aux paquets présents dans l’image via ADB. Désactiver les services Google peut perturber vos applications.</p>
@@ -228,11 +241,13 @@ function system() {
 }
 function osInfo(v) {
   return note(
-    v === 'custom'
-      ? 'Placez system.img et vendor.img compatibles Waydroid dans /var/lib/polydroid-images/custom/ sous propriété root.'
-      : v && v !== 'host'
-        ? 'Le premier lancement télécharge l’image officielle x86_64 (environ 1 Go). Autorisation système requise à chaque lancement.'
-        : 'Utilise system.img et vendor.img de /var/lib/waydroid/images sans téléchargement. Les sessions partagent ces fichiers, mais chacune garde ses applications, comptes et réglages.',
+    v?.startsWith('rom-')
+      ? 'Images locales enregistrées dans /var/lib/polydroid-images/' + v
+      : v === 'custom'
+        ? 'Placez system.img et vendor.img compatibles Waydroid dans /var/lib/polydroid-images/custom/ sous propriété root.'
+        : v && v !== 'host'
+          ? 'Le premier lancement télécharge l’image officielle x86_64 (environ 1 Go). Autorisation système requise à chaque lancement.'
+          : 'Utilise system.img et vendor.img de /var/lib/waydroid/images sans téléchargement. Les sessions partagent ces fichiers, mais chacune garde ses applications, comptes et réglages.',
   );
 }
 function collect() {
@@ -250,12 +265,16 @@ function collect() {
     for (const k of ['width', 'height', 'dpi'])
       if ($('#' + k).value || P[k] !== undefined) P[k] = Number($('#' + k).value);
     if (Boolean(P.width) !== Boolean(P.height)) throw Error('Indiquez les deux dimensions.');
+    P.windowMode = flag('multi_windows') ? 'separate' : 'unified';
     for (const k of ['multi_windows', 'reverse_scrolling']) P[k] = $('#' + k).checked;
   }
   if (view === 'system') {
     P.os = $('#os').value;
     P.root = $('#rootMode').value;
-    for (const k of ['clipboard', 'suspend']) P[k] = $('#' + k).checked;
+    P.clipMode = val('systemClip');
+    P.clipboard = P.clipMode !== 'no';
+    if (val('rootMode') !== 'magisk') P.zygisk = 'keep';
+    for (const k of ['suspend']) P[k] = $('#' + k).checked;
     for (const k of ['fake_wifi', 'fake_touch']) P[k] = $('#' + k).value.trim();
     P.components = {};
     Object.keys(components).forEach((pkg, n) => {
@@ -315,7 +334,14 @@ async function apps(token) {
   inst.pending = q.pending;
 }
 
-const kinds = { tap: 'Clic', hold: 'Appui long', swipe: 'Glissement', key: 'Touche', wait: 'Pause' };
+const kinds = {
+  tap: 'Clic',
+  hold: 'Appui long',
+  swipe: 'Glissement',
+  key: 'Touche',
+  wait: 'Pause',
+  ...extraKinds,
+};
 const keys = [
   'ENTER',
   'BACK',
@@ -334,7 +360,18 @@ const keys = [
   ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
 ];
 const macro = () => P.macros?.[mi];
-const makeStep = (type, x = 0, y = 0) => ({ type, x, y, x2: x, y2: y, ms: 500, key: 'ENTER' });
+const makeStep = (type, x = 0, y = 0) => ({
+  type,
+  x,
+  y,
+  x2: x,
+  y2: y,
+  ms: 500,
+  key: 'ENTER',
+  target: 1,
+  otherwise: 0,
+  value: '',
+});
 let capture = '',
   drag,
   recording = false,
@@ -394,6 +431,8 @@ function collectMacro() {
   if (!macro() || !$('#macroName')) return;
   macro().name = $('#macroName').value.trim();
   macro().repeat = Number($('#repeat').value);
+  macro().relative = flag('relative');
+  macro().reference = [+val('refW'), +val('refH')];
   document
     .querySelectorAll('.step')
     .forEach((el, n) =>
@@ -401,28 +440,14 @@ function collectMacro() {
         .querySelectorAll('[name]')
         .forEach(
           (x) =>
-            (macro().steps[n][x.name] = x.type === 'number' ? Number(x.value) : x.value.trim().toUpperCase()),
+            (macro().steps[n][x.name] =
+              x.type === 'number'
+                ? Number(x.value)
+                : x.name === 'key'
+                  ? x.value.trim().toUpperCase()
+                  : x.value),
         ),
     );
-}
-function timeline() {
-  const m = macro();
-  $('#timeline').innerHTML =
-    (!m.steps.length ? note('Ajoutez un geste ci-dessous ou cliquez sur une capture Android.') : '') +
-    m.steps
-      .map((s, n) => {
-        const nums =
-          s.type === 'wait'
-            ? ['ms']
-            : s.type === 'key'
-              ? []
-              : ['x', 'y', ...(s.type === 'swipe' ? ['x2', 'y2'] : []), ...(s.type === 'tap' ? [] : ['ms'])];
-        return `<div class="step"><small>${n + 1}</small><select aria-label="Action" data-kind="${n}">${options(kinds, s.type)}</select>
- ${nums.map((k) => `<label>${k.toUpperCase()}<input type="number" min="0" name="${k}" value="${esc(s[k])}"></label>`).join('')}
- ${s.type === 'key' ? `<input class="key" list="keys" name="key" aria-label="Touche Android" value="${esc(s.key)}">` : ''}
- ${n ? round('up/' + n, 'Remonter', 'undo') : ''}${round('copy/' + n, 'Dupliquer', 'copy')}${round('cut/' + n, 'Supprimer', 'trash')}</div>`;
-      })
-      .join('');
 }
 function macros() {
   P.macros ??= [];
@@ -435,7 +460,7 @@ function macros() {
  <div class="spread"><h2>Actions</h2>${button('play', 'Exécuter', 'play', 'primary', !inst.active)}${button('cancel', 'Arrêter', 'square', 'outline')}</div>
  <div class="stack">${button('record', 'Enregistrer les gestes et touches', 'activity', 'outline')}</div>
  <p>La saisie enregistre les touches dans cette fenêtre et les gestes sur la capture, avec les pauses entre actions. Échap pour terminer.</p>
- <div id="timeline"></div><datalist id="keys">${keys.map((k) => `<option value="${k}">`).join('')}</datalist>
+ ${editorPanel()}<div id="timeline"></div><datalist id="keys">${keys.map((k) => `<option value="${k}">`).join('')}</datalist>
  <div class="row" style="margin-top:16px">${Object.entries(kinds)
    .map(([k, l]) => button('add/' + k, l, 'plus', 'outline'))
    .join('')}</div>
@@ -469,6 +494,7 @@ function bindShot() {
     const [x, y] = drag,
       [x2, y2] = point(e);
     drag = null;
+    if (e.shiftKey) return samplePixel(x, y);
     addEvent({ ...makeStep(Math.hypot(x - x2, y - y2) < 4 ? 'tap' : 'swipe', x, y), x2, y2 });
   };
 }
@@ -484,9 +510,10 @@ let backups = [];
 async function render() {
   const token = ++serial;
   nav();
+  if (spaces[view]) return workspacePage();
   if (view === 'sessions') {
     main.innerHTML = `<section><div class="spread"><h1>Mes sessions</h1>${button('new', 'Nouvelle session', 'plus', 'primary')}</div><p>Une seule session Android active à la fois.</p>${overview.active?.external ? note('Session Waydroid extérieure en cours') + button('external', 'Arrêter la session extérieure', 'square') : ''}
- ${overview.instances.map((x) => kv(x.name, (x.studio?.device?.model || 'Waydroid') + ' · ' + x.size_label, status(x) + button('go/' + x.id, 'Configurer', 'pencil') + startButton(x))).join('') || empty('smartphone', 'Créer votre premier appareil', 'Choisissez son système, ses applications et ses commandes.', button('new', 'Créer une session', 'plus', 'primary'))}</section>`;
+ ${overview.instances.map((x) => kv(x.name, (x.studio?.device?.model || 'Waydroid') + ' · ' + x.size_label, timerHtml(x) + status(x) + button('go/' + x.id, 'Configurer', 'pencil') + startButton(x))).join('') || empty('smartphone', 'Créer votre premier appareil', 'Choisissez son système, ses applications et ses commandes.', button('new', 'Créer une session', 'plus', 'primary'))}</section>`;
     return;
   }
   if (view === 'history') {
@@ -526,21 +553,29 @@ async function render() {
  ${overview.active?.external ? note('Une session extérieure est en cours. Ouvrez Mes sessions pour la gérer.') : ''}
  <div class="tabs">${Object.entries(tabs)
    .map(([k, [label, ico]]) => button(k, label, ico, k === view ? 'selected' : ''))
-   .join('')}</div>
- <div id="content">${view === 'apps' ? drop() + '<div id="sources"></div><div id="applist">Lecture des applications…</div>' : { home, device, system, macros }[view]()}</div></section>`;
+   .join(
+     '',
+   )}<select id="toolsMenu" aria-label="Outils de la session">${options({ '': 'Outils de la session', ...Object.fromEntries(Object.entries(areas).map(([k, [l]]) => [k, l])) }, view)}</select></div>
+ <div id="strip">${appTabs()}</div><div id="content">${view === 'apps' ? drop() + '<div id="sources"></div><div id="applist">Lecture des applications…</div>' : areas[view] ? toolPage() : { home, device, system, macros }[view]()}</div></section>`;
   if (view === 'apps') await Promise.all([apps(token), libraryView()]);
   if (view === 'device') {
     pendingWall = null;
     await wallDetails();
   }
-  if (view === 'system') rootInfo();
+  if (view === 'files') {
+    await links();
+    if (inst.active) await browse(folder);
+  }
+  if (view === 'system' || view === 'access') rootInfo();
   if (view === 'macros') {
     timeline();
     bindShot();
   }
-  if (view === 'system') $('#os').disabled = !!inst.last_started_at;
+  if (view === 'system') $('#os').disabled = !!inst.os_locked;
 }
-async function create() {
+async function create(initial = {}) {
+  const d = prefs.defaults;
+  const os = initial.os || 'host';
   const [lib, common] = await Promise.all([libraryApi('list'), api('/api/wallpaper/read', {})]);
   modal(
     'Nouvelle session',
@@ -551,41 +586,61 @@ async function create() {
       'text',
       'autofocus required maxlength="40" placeholder="Travail, jeux, tests…"',
     ) +
-      `<div class="stack">${select('edition', 'Système Android', { ...editions, host: imageName() }, 'host')}<div id="osInfo">${osInfo('host')}</div>
- ${rootPicker('host', 'inherit')}
- ${common.image ? toggle('newWall', 'Utiliser le fond commun', '', true) : ''}
+      `<div class="stack">${select('edition', 'Système Android', { ...editions, host: imageName() }, os)}<div id="osInfo">${osInfo(os)}</div>
+ ${num('count', 'Nombre de sessions', 1, 1, 16)}${rootPicker(os, initial.root || prefs.newRoot || 'inherit')}${select('newZ', 'Zygisk avec Magisk', { keep: 'Conserver', on: 'Activer', off: 'Désactiver' }, initial.zygisk || 'keep')}
+ ${common.image ? toggle('newWall', 'Utiliser le fond commun', '', d.wallpaper === 'default') : ''}
  ${libraryChoices(lib)}
- ${toggle('share', 'Presse-papiers bidirectionnel', 'Autoriser le partage de texte avec Hyprland.', false)}
+ ${select('newClip', 'Partage du texte', clipModes, d.clipMode || 'no')}${select('newWin', 'Fenêtres', windowModes, initial.windowMode || d.windowMode || 'unified')}${field('newAccounts', 'Comptes à connecter dans Android', (d.accounts || []).join(', '))}
  ${field('firstFiles', 'APK à installer au premier démarrage', '', 'file', 'accept=".apk" multiple')}</div>`,
     async () => {
       const files = [...$('#firstFiles').files];
       const chosen = [...dialog.querySelectorAll('[name=libItem]:checked')].map((x) => x.value);
-      const result = await api('/api/instances', {
-        name: $('#name').value,
+      const root = dialog.querySelector('#rootMode').value;
+      const result = await hub('batch', {
+        name: val('name'),
+        count: +val('count'),
+        packages: chosen,
         profile: {
-          os: $('#edition').value,
-          root: $('#rootMode').value,
-          wallpaper: $('#newWall')?.checked ? 'default' : 'android',
-          clipboard: $('#share').checked,
+          ...initial,
+          os: val('edition'),
+          root,
+          zygisk: root === 'magisk' ? val('newZ') : 'keep',
+          wallpaper: flag('newWall') ? 'default' : 'android',
+          clipMode: val('newClip'),
+          clipboard: val('newClip') !== 'no',
+          windowMode: val('newWin'),
+          multi_windows: val('newWin') === 'separate',
+          accounts: val('newAccounts')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
         },
       });
       dialog.close();
-      id = result.instance_id;
+      id = result.ids[0];
       mi = 0;
       capture = '';
-      view = files.length || chosen.length ? 'apps' : 'device';
-      await refresh();
+      folder = '/sdcard';
+      view = result.ids.length > 1 ? 'sessions' : files.length || chosen.length ? 'apps' : 'device';
       busy = true;
       try {
-        for (const item of chosen) await studio('library', { id: item, install: false });
-        if (files.length) await upload(files);
-        else if (chosen.length) await render();
+        for (const iid of result.ids)
+          for (const f of files)
+            try {
+              await api('/api/instances/' + iid + '/studio/queue?name=' + encodeURIComponent(f.name), f);
+            } catch (e) {
+              result.errors.push(e.message);
+            }
+        await refresh();
+        toast(result.errors.join(' · ') || result.ids.length + ' session(s) créée(s)');
       } finally {
         busy = false;
       }
     },
-    'Créer la session',
+    'Créer',
   );
+  for (const el of dialog.querySelectorAll('[name=libItem]'))
+    el.checked = prefs.preinstall.includes(el.value);
   rootInfo();
 }
 function edit() {
@@ -631,6 +686,14 @@ async function run(action) {
     toast('Une opération est déjà en cours.');
     return;
   }
+  if (Object.hasOwn(workspaceActions, op)) {
+    busy = true;
+    try {
+      return await workspaceActions[op](n);
+    } finally {
+      busy = false;
+    }
+  }
   if (op === 'catalog') return catalog();
   if (op === 'pageNext' || op === 'pagePrev') {
     catalogOffset += op === 'pageNext' ? 30 : -30;
@@ -662,21 +725,26 @@ async function run(action) {
       'stop',
       'more',
       ...Object.keys(tabs),
+      ...Object.keys(areas),
+      ...Object.keys(spaces),
     ].includes(op)
   ) {
     if (dirty && !confirm('Quitter sans enregistrer vos modifications ?')) return;
     dirty = false;
     P = structuredClone(inst?.studio || {});
   }
-  if (tabs[op] || ['sessions', 'backups', 'history', 'go'].includes(op)) {
+  if (tabset(op) || spaces[op] || ['sessions', 'backups', 'history', 'go'].includes(op)) {
     if (op === 'go') {
+      folder = '/sdcard';
+      linked = '';
       id = n;
       capture = '';
       mi = 0;
     }
+    const same = op !== 'go';
     view = op === 'go' ? 'home' : op;
     main.scrollTop = 0;
-    return refresh();
+    return same ? render() : refresh();
   }
   if (op === 'new') return create();
   if (op === 'refresh') return refresh();
@@ -724,30 +792,23 @@ async function run(action) {
     } else toast(view === 'macros' ? 'Macros enregistrées' : 'Profil enregistré pour le prochain démarrage');
     return refresh();
   }
-  if (['up', 'copy', 'cut', 'add', 'addMacro', 'deleteMacro', 'capture', 'play'].includes(op)) {
+  if (['up', 'copy', 'cut', 'add', 'addMacro', 'deleteMacro', 'capture', 'play', 'single'].includes(op)) {
     record(false);
     collectMacro();
     let steps = macro().steps;
     if (op === 'capture') {
       toast('Capture en cours…');
       capture = 'data:image/png;base64,' + (await studio('capture')).png;
+      if (!macro().steps.length) {
+        const img = new Image();
+        img.src = capture;
+        await img.decode();
+        macro().reference = [img.naturalWidth, img.naturalHeight];
+      }
       toast('Capture prête');
       return render();
     }
-    if (op === 'play') {
-      playing = true;
-      $('#content').classList.add('playing');
-      try {
-        await save();
-        toast('Lecture de la macro…', 3600000);
-        const r = await studio('play', { index: mi });
-        toast(r.stopped ? 'Lecture interrompue' : 'Lecture terminée');
-      } finally {
-        playing = false;
-        $('#content').classList.remove('playing');
-      }
-      return;
-    }
+    if (op === 'play' || op === 'single') return runMacro(op === 'single');
     dirty = true;
     if (op === 'addMacro') {
       mi = P.macros.length;
@@ -781,7 +842,7 @@ async function run(action) {
       result = await api('/api/instances/' + n + '/start', { switch: x.switch_needed });
       id = n;
       capture = '';
-      if (!tabs[view]) view = 'home';
+      if (!tabset(view)) view = 'home';
     } else if (op === 'stop') {
       toast('Arrêt…', 60000);
       await api('/api/instances/' + n + '/stop', {});
@@ -805,8 +866,13 @@ async function run(action) {
     } else if (op === 'uninstall') {
       if (!confirm('Désinstaller ' + n + ' et supprimer ses données ?')) return;
       await api(base() + '/apps/' + encodeURIComponent(n), {}, 'DELETE');
-    } else if (op === 'launch') await api(base() + '/apps/' + encodeURIComponent(n) + '/launch', {});
-    else if (op === 'restore' || op === 'erase') {
+    } else if (op === 'launch') {
+      await api(base() + '/apps/' + encodeURIComponent(n) + '/launch', {});
+      rememberApp(n);
+      $('#strip').innerHTML = appTabs();
+      toast('Application ouverte');
+      return;
+    } else if (op === 'restore' || op === 'erase') {
       if (
         !confirm(
           (op === 'erase' ? 'Supprimer la sauvegarde de ' : 'Restaurer la sauvegarde de ') +
@@ -850,7 +916,12 @@ document.oninput = (e) => {
 document.onchange = (e) => {
   const t = e.target,
     v = t.value;
-  if (t.id === 'edition' || t.id === 'os') $('#osInfo').innerHTML = osInfo(v);
+  if (t.id === 'toolsMenu' && v) {
+    t.value = areas[view] ? view : '';
+    task(run(v));
+  }
+  if (t.id === 'edition' || t.id === 'os')
+    t.closest('form,main').querySelector('#osInfo').innerHTML = osInfo(v);
   if (['edition', 'os', 'rootMode'].includes(t.id)) rootInfo();
   if (t.id === 'wallMode') {
     pendingWall = null;

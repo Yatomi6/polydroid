@@ -14,9 +14,10 @@ function rootPicker(os, mode) {
   return `<div class="stack">${select('rootMode', 'Root Android', rootOptions, mode || 'inherit')}<div id="rootInfo"></div></div>`;
 }
 function rootInfo() {
-  const picker = $('#rootMode');
+  const scope = dialog.open ? dialog : main;
+  const picker = scope.querySelector('#rootMode');
   if (!picker) return;
-  const os = ($('#os') || $('#edition')).value;
+  const os = scope.querySelector('#edition,#os').value;
   picker.disabled = os !== 'host';
   if (picker.disabled) picker.value = 'inherit';
   picker.querySelector('[value=magisk]').disabled = !overview.magisk_overlay;
@@ -29,7 +30,9 @@ function rootInfo() {
         : overview.magisk_overlay
           ? 'L’installation partagée contient Magisk. Son fonctionnement dans Android reste à vérifier.'
           : 'Aucune extension Magisk reconnue. Le statut réel dépend de la ROM.';
-  $('#rootInfo').innerHTML = note(reason);
+  if (scope.querySelector('#zygisk')) scope.querySelector('#zygisk').disabled = picker.value !== 'magisk';
+  if (scope.querySelector('#newZ')) scope.querySelector('#newZ').disabled = picker.value !== 'magisk';
+  scope.querySelector('#rootInfo').innerHTML = note(reason);
 }
 async function inspectDevice() {
   toast('Connexion à Android…');
@@ -131,7 +134,7 @@ async function libraryView(op = 'list', folderId) {
         kv(
           f.path,
           f.available ? f.count + ' APK' : 'Dossier indisponible',
-          round('forget/' + f.id, 'Oublier ce dossier', 'x'),
+          f.vault ? '' : round('forget/' + f.id, 'Oublier ce dossier', 'x'),
         ),
       )
       .join('') +
@@ -154,7 +157,9 @@ function filterApks() {
         kv(
           f.name,
           f.size + ' · ' + libraryData.folders.find((d) => d.id === f.folder).path,
-          button('apkUse/' + f.id, inst.active ? 'Installer' : 'Préinstaller', 'download'),
+          /\.apk$/i.test(f.name)
+            ? button('apkUse/' + f.id, inst.active ? 'Installer' : 'Préinstaller', 'download')
+            : button('vault', 'Bibliothèque'),
         ),
       )
       .join('') || '<p>Aucun résultat</p>';
@@ -172,6 +177,7 @@ async function useApk(key) {
   }
 }
 function libraryChoices(data) {
+  data = { ...data, files: data.files.filter((f) => /\.apk$/i.test(f.name)) };
   if (!data.files.length) return '<p>Pour réutiliser vos APK, ajoutez un dossier dans Applications.</p>';
   return (
     '<details><summary>Préinstaller depuis la bibliothèque (' +

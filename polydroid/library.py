@@ -22,15 +22,23 @@ def sources(e):
 
 def scan(e):
     folders, files = [], {}
-    for location in sources(e):
+    for location in sources(e) + (
+        [str(e.home / "apk-vault")] if (e.home / "apk-vault").is_dir() else []
+    ):
         path = Path(location)
-        item = dict(id=key(path), path=str(path), count=0, available=False)
+        item = dict(
+            vault=path == e.home / "apk-vault",
+            id=key(path),
+            path=str(path),
+            count=0,
+            available=False,
+        )
         folders.append(item)
         try:
             if path.is_symlink():
                 continue
             for f in path.iterdir():
-                if f.suffix.lower() != ".apk":
+                if f.suffix.lower() not in (".apk", ".xapk", ".apks", ".apkm"):
                     continue
                 try:
                     info = f.lstat()
@@ -99,6 +107,10 @@ def use(e, i, body):
     require(item, "Fichier modifié ou introuvable. Actualisez la bibliothèque.")
     folder = next(f for f in snapshot["folders"] if f["id"] == item["folder"])
     path = Path(folder["path"]) / item["name"]
+    require(
+        path.suffix.lower() == ".apk",
+        "Utilisez le sélecteur de parties de la bibliothèque.",
+    )
     tmp = e.new_upload_path(i)
     try:
         with os.fdopen(
