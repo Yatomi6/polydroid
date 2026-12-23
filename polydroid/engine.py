@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import studio
+from . import studio, wallpaper
 from . import APP_NAME, __version__
 from .helper_client import HelperClient, HelperError, HelperUnavailable
 from .identity import (
@@ -954,6 +954,7 @@ class Engine:
                 ensure_private_dir(xdg / "waydroid" / "data")
                 profile = studio.validate(meta.get("studio", {}), meta)
                 with studio.boot(profile):
+                    wallpaper.apply(self,instance_id,profile)
                     proc = self.runtime.start_session_process(xdg, log_path, profile.get("clipboard", False))
                     with self._state_lock:
                         self._procs[instance_id] = proc
@@ -1590,6 +1591,7 @@ class Engine:
         backup_count, backup_bytes = self._backup_usage()
         return {
             "app": {"name": APP_NAME, "version": __version__},
+            "magisk_overlay": studio.magisk_overlay(self.runtime.workdir),
             "runtime": runtime_info,
             "instances": instances,
             "active": active_summary,

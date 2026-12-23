@@ -652,3 +652,55 @@ pre {
   background: #b3261e;
   color: white;
 }
+.catalogList {
+  max-height: 44vh;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding-right: 6px;
+}
+.catalogList h3 {
+  font-size: 15px;
+}
+.catalogList .kv {
+  padding: 10px 0;
+}
+#catalogRows {
+  margin-top: 12px;
+}
+#wallPreview {
+  width: 100%;
+  max-height: 230px;
+  object-fit: contain;
+  background: var(--frost);
+  border-radius: 16px;
+}
+#wallDetails button {
+  margin-top: 12px;
+}
+#wallDetails p {
+  margin: 8px 0;
+}
+#sources {
+  margin: 18px 0;
+}
+#sources label {
+  margin: 14px 0;
+}
+#sources .kv,
+#sources p {
+  overflow-wrap: anywhere;
+}
+summary {
+  cursor: pointer;
+  color: var(--blue);
+}
+select:disabled {
+  opacity: 0.7;
+}
+#rootInfo .note,
+#osInfo .note {
+  margin: 0 0 16px;
+}
+#osInfo {
+  margin: 16px 0;
+}

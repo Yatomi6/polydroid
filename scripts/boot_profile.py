@@ -59,6 +59,32 @@ def properties(device):
     return lines
 
 
+def extra_properties(hardware, clean):
+    fields = {
+        "board": "ro.product.board",
+        "soc_model": "ro.soc.model",
+        "soc_manufacturer": "ro.soc.manufacturer",
+    }
+    lines = []
+    for key, value in hardware.items():
+        if not re.fullmatch(r"[a-zA-Z0-9._ -]{1,48}", value):
+            raise ValueError("Matériel invalide")
+        lines.append(fields[key] + "=" + value)
+    if clean:
+        lines.extend(
+            [
+                "ro.product.cpu.abilist=x86_64,x86",
+                "ro.product.cpu.abilist32=x86",
+                "ro.product.cpu.abilist64=x86_64",
+                "ro.dalvik.vm.native.bridge=0",
+                "ro.enable.native.bridge.exec=0",
+                "ro.vendor.enable.native.bridge.exec=0",
+                "ro.vendor.enable.native.bridge.exec64=0",
+            ]
+        )
+    return lines
+
+
 def main(profile):
     os.environ.clear()
     os.environ["PATH"] = "/usr/bin"
@@ -95,14 +121,20 @@ def main(profile):
             else:
                 folder = image(variant)
             cfg["waydroid"]["images_path"] = str(folder)
+        clean = profile.get("clean", False) or variant != "host"
+        if clean:
             cfg["waydroid"]["mount_overlays"] = "False"
             import io
 
             output = io.StringIO()
             cfg.write(output)
             expose("waydroid.cfg", output.getvalue())
+        lines = extra_properties(
+            profile.get("hardware", {}), clean and variant != "custom"
+        )
         if profile.get("device"):
-            lines = properties(profile["device"])
+            lines.extend(properties(profile["device"]))
+        if lines:
             keys = {line.split("=")[0] for line in lines}
             old = (BASE / "waydroid_base.prop").read_text().splitlines()
             expose(

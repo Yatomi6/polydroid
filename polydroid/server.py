@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import studio
+from . import studio, library, wallpaper
 from . import APP_NAME, __version__
 from .engine import MAX_BACKUP_BYTES, ApiError, Engine
 
@@ -71,6 +71,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send_bytes(self, status: int, data: bytes, content_type: str, extra: dict[str, str] | None = None) -> None:
         self.send_response(status)
+        if status >= 400:
+            # A request rejected before reading its body must not reuse this socket.
+            self.send_header("Connection", "close")
+            self.close_connection = True
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
@@ -200,6 +204,28 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(404, "not_found", "Ressource introuvable.")
         parts = segments[1:]
 
+        if (
+            method == "POST"
+            and len(parts) == 2
+            and parts[0] in ("library", "wallpaper")
+        ):
+            try:
+                if parts[0] == "library":
+                    result = library.library(
+                        engine, parts[1], self._read_json(allow_empty=True)
+                    )
+                else:
+                    iid = (query.get("instance") or [None])[0]
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if not 0 <= size <= wallpaper.LIMIT:
+                        raise ApiError(413, "wallpaper_size", "Fond limité à 8 Mio.")
+                    content = self.rfile.read(size)
+                    with engine._exclusive("fond"):
+                        result = wallpaper.configure(engine, iid, parts[1], content)
+                self._send_json(200, {"ok": True, **result})
+            except (OSError, ValueError) as err:
+                raise ApiError(400, "media", str(err)) from err
+            return
         # /api/health
         if parts == ["health"] and method == "GET":
             self._send_json(200, {"ok": True, "app": APP_NAME, "version": __version__})
@@ -254,7 +280,10 @@ class Handler(BaseHTTPRequestHandler):
                     self._handle_apk_upload(instance_id, query, queue=True)
                     return
                 try:
-                    result = studio.handle(engine, instance_id, rest[1], self._read_json(allow_empty=True))
+                    if rest[1] == "library":
+                        result=library.use(engine,instance_id,self._read_json())
+                    else:
+                        result = studio.handle(engine, instance_id, rest[1], self._read_json(allow_empty=True))
                 except (OSError, TimeoutError, studio.subprocess.SubprocessError) as err:
                     raise ApiError(502, "studio_io", str(err)) from err
                 self._send_json(200, {"ok": True, **result})

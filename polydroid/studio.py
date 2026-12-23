@@ -74,10 +74,48 @@ def command(step):
     return ["input", "swipe", *xy, *end, number(step.get("ms"), 1, 10000)]
 
 
+def magisk_overlay(workdir):
+    directory = workdir / "overlay/system/etc/init"
+    try:
+        return (
+            (directory / "magisk/magisk").is_file()
+            and "/sbin/magisk" in (directory / "bootanim.rc").read_text()
+            and bool(
+                re.search(
+                    r"(?im)^mount_overlays\s*=\s*true\s*$",
+                    (workdir / "waydroid.cfg").read_text(),
+                )
+            )
+        )
+    except OSError:
+        return False
+
+
 def validate(p, meta):
     require(isinstance(p, dict), "Profil invalide")
     require(
         p.get("os", "host") in ("host", "GAPPS", "VANILLA", "custom"), "Image inconnue"
+    )
+    require(
+        p.get("wallpaper", "android") in ("android", "default", "session"),
+        "Choix de fond inconnu.",
+    )
+    root = p.get("root", "inherit")
+    require(root in ("inherit", "clean", "magisk"), "Mode root inconnu.")
+    require(
+        root == "inherit" or p.get("os", "host") == "host",
+        "Le mode root dépend des images alternatives.",
+    )
+    hardware = p.get("hardware", {})
+    require(
+        isinstance(hardware, dict)
+        and all(
+            k in ("board", "soc_model", "soc_manufacturer")
+            and isinstance(v, str)
+            and re.fullmatch(r"[a-zA-Z0-9._ -]{1,48}", v)
+            for k, v in hardware.items()
+        ),
+        "Propriété matérielle invalide.",
     )
     if meta.get("last_started_at"):
         require(
@@ -140,10 +178,28 @@ def validate(p, meta):
 @contextlib.contextmanager
 def boot(p):
     variant = p.get("os", "host")
-    if variant == "host" and not p.get("device"):
+    root = p.get("root", "inherit")
+    if root == "magisk":
+        require(
+            magisk_overlay(Path("/var/lib/waydroid")),
+            "Extension Magisk absente ou inactive sur cet hôte.",
+        )
+    if (
+        variant == "host"
+        and root != "clean"
+        and not p.get("device")
+        and not p.get("hardware")
+    ):
         yield
         return
-    args = json.dumps(dict(os=variant, device=p.get("device")))
+    args = json.dumps(
+        dict(
+            os=variant,
+            device=p.get("device"),
+            hardware=p.get("hardware", {}),
+            clean=root == "clean",
+        )
+    )
     with subprocess.Popen(
         [
             "/usr/bin/pkexec",
@@ -390,6 +446,38 @@ def handle(e, i, op, body, upload=None):
             validate(p, meta)
             if op == "apply":
                 return {"errors": after_start(e, meta)}
+            if op == "diagnostic":
+                prefix = connect(e)
+                results = {}
+                for prop in (
+                    "ro.build.version.release",
+                    "ro.build.version.sdk",
+                    "ro.product.model",
+                    "ro.product.brand",
+                    "ro.product.device",
+                    "ro.product.board",
+                    "ro.soc.model",
+                    "ro.soc.manufacturer",
+                    "ro.product.cpu.abilist",
+                    "ro.debuggable",
+                ):
+                    results[prop] = (
+                        adb_run(prefix, "shell", "getprop", prop)
+                        .decode(errors="replace")
+                        .strip()
+                    )
+                results["ADB"] = adb_run(prefix, "shell", "id", "-u").decode().strip()
+                for binary in ("su", "magisk"):
+                    try:
+                        results[binary] = (
+                            adb_run(prefix, "shell", "command", "-v", binary)
+                            .decode(errors="replace")
+                            .strip()
+                            or "Non visible"
+                        )
+                    except Exception:
+                        results[binary] = "Non visible"
+                return {"values": results}
             if op == "capture":
                 data = adb_run(connect(e), "exec-out", "screencap", "-p")
                 require(data.startswith(b"\x89PNG"), "Capture impossible")

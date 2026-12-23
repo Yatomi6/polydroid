@@ -50,3 +50,9 @@ python3 -m unittest discover -s tests -v
 ```
 
 Les tests utilisent un environnement temporaire et un simulateur de commandes Waydroid. Ils ne valident pas les montages administrateur ni le fonctionnement de chaque ROM. La police Roboto est distribuée avec sa [licence OFL](web/OFL.txt).
+
+## Nouveautés de la version 2.1
+
+Le [guide des réglages et des évolutions possibles](docs/guide.md) détaille les profils matériels, les fonds, le root, ADB et LSPosed. **Applications → Ajouter un dossier** utilise Zenity pour mémoriser les dossiers d’APK. Le catalogue de références Android est consultable hors ligne dans **Appareil → Explorer les modèles**.
+
+Les choix de root concernent les extensions de l’installation Waydroid partagée. Le mode sans Magisk désactive également les autres overlays, ce qui peut rendre les applications ARM incompatibles. Les profils privilégiés n’installent aucun gestionnaire de root.

@@ -109,7 +109,7 @@ function modal(title, content, action, label, cls = 'primary') {
   dialog.showModal();
   $('dialog form').onsubmit = async (ev) => {
     ev.preventDefault();
-    const btn = $('dialog button:last-child');
+    const btn = $('dialog form > .foot button:last-child');
     btn.disabled = true;
     try {
       await action();
@@ -174,6 +174,7 @@ function home() {
   return `<div class="split"><div>${art()}<div class="spec spread"><h2>${esc(model())}</h2>${button('device', 'Configurer', 'pencil')}</div></div>
  <div><h2>Informations de la session</h2>
  ${kv('Système', edition(), button('system', 'Gérer'))}
+ ${kv('Root Android', rootOptions[P.root || 'inherit'], button('system', 'Configurer'))}
  ${kv('Affichage', resolution() + (P.dpi ? ' · ' + P.dpi + ' dpi' : ''), button('device', 'Modifier'))}
  ${kv('Presse-papiers', P.clipboard ? 'Partage bidirectionnel' : 'Partage désactivé', button('system', 'Modifier'))}
  ${kv('Stockage', inst.size_label + ' utilisés · ' + inst.backups_count + (inst.backups_count > 1 ? ' sauvegardes' : ' sauvegarde'), button('backup', 'Sauvegarder', 'archive', '', !inst.can_backup))}
@@ -183,12 +184,17 @@ function home() {
 }
 function device() {
   const d = P.device || {};
-  return `<div class="split"><div>${art()}<div class="spec"><h2 id="preview">${esc(model())}</h2><p>${esc(resolution())}</p></div></div><div><h2>Profil matériel</h2>
+  return `<div class="split"><div>${art()}<div class="spec"><h2 id="preview">${esc(model())}</h2><p>${esc(resolution())}</p></div>${wallBox()}</div><div><h2>Profil matériel</h2>
  <p>Ces valeurs sont déclarées à Android. Le processeur et le GPU restent ceux du PC.</p>
- <div class="stack">${select('preset', 'Appareil', { host: 'Waydroid par défaut', ...Object.fromEntries(Object.keys(profiles).map((k) => [k, k])), custom: 'Personnalisé' }, P.device ? 'custom' : 'host')}</div>
+ <div class="stack">${button('catalog', 'Explorer les modèles', 'search', 'outline')}${select('preset', 'Appareil', { host: 'Waydroid par défaut', ...Object.fromEntries(Object.keys(profiles).map((k) => [k, k])), custom: 'Personnalisé' }, P.device ? 'custom' : 'host')}</div>
  <div class="fields" id="specs" ${P.device ? '' : 'hidden'}>${Object.entries(specs)
    .map(([k, l]) => field(k, l, d[k] || '', 'text', 'maxlength="32"'))
    .join('')}</div>
+ <h3>Propriétés matérielles déclarées</h3><p>Choisissez un modèle ou « Personnalisé » pour modifier les cinq champs d’identité. Le fabricant et le produit proposés sont estimés. Laissez les autres champs vides pour conserver les valeurs de la ROM.</p>
+ <div class="fields">${Object.entries(hardwareFields)
+   .map(([k, l]) => field(k, l, P.hardware?.[k] || '', 'text', 'maxlength="48" placeholder="Selon Android"'))
+   .join('')}</div>
+ ${button('diagnostic', 'Lire les valeurs réelles via ADB', 'cpu', 'outline', !inst.active)}
  <hr><h2>Affichage</h2><div class="fields">${field('width', 'Largeur (px)', P.width || '', 'number', 'placeholder="Auto"')}${field('height', 'Hauteur (px)', P.height || '', 'number', 'placeholder="Auto"')}${field('dpi', 'Densité (dpi)', P.dpi || '', 'number', 'placeholder="Auto"')}${select('format', 'Format', { '': 'Choisir…', '720x1280': 'Téléphone HD', '1080x2400': 'Téléphone FHD+', '1280x800': 'Tablette', '1920x1080': 'Bureau Full HD', '0x0': 'Automatique' }, '')}</div>
  ${toggle('multi_windows', 'Fenêtres séparées', 'Une fenêtre Hyprland par application.', P.multi_windows)}
  ${toggle('reverse_scrolling', 'Défilement inversé', 'Inverse le sens de la molette.', P.reverse_scrolling)}
@@ -199,7 +205,7 @@ const saveBar = () => foot(button('save', 'Enregistrer', 'save', 'primary'));
 function system() {
   return `<div class="split"><div><h2>Image Android</h2><div class="stack">${select('os', 'Édition', { ...editions, host: imageName() }, P.os || 'host')}</div><div id="osInfo">${osInfo(P.os)}</div>
  ${inst.last_started_at ? note('Le système est fixé après le premier démarrage. Créez une autre session pour changer d’image.') : ''}
- <h2>Intégration</h2>
+ ${rootPicker(P.os, P.root)} <h2>Intégration</h2>
  ${toggle('clipboard', 'Presse-papiers bidirectionnel', 'Partager le texte entre Android et Hyprland dès le prochain démarrage.', P.clipboard)}
  ${toggle('suspend', 'Mise en veille', 'Suspendre Android en cas d’inactivité.', P.suspend ?? true)}
  <div class="stack">${field('fake_touch', 'Souris tactile', P.fake_touch, 'text', 'placeholder="com.exemple.*"')}${field('fake_wifi', 'Wi-Fi simulé', P.fake_wifi, 'text', 'placeholder="com.exemple.*"')}</div><p>Paquets séparés par des virgules ou * pour toutes les applications.</p></div>
@@ -226,11 +232,17 @@ function osInfo(v) {
       ? 'Placez system.img et vendor.img compatibles Waydroid dans /var/lib/polydroid-images/custom/ sous propriété root.'
       : v && v !== 'host'
         ? 'Le premier lancement télécharge l’image officielle x86_64 (environ 1 Go). Autorisation système requise à chaque lancement.'
-        : 'Utilise les images Waydroid déjà installées sur ce PC.',
+        : 'Utilise system.img et vendor.img de /var/lib/waydroid/images sans téléchargement. Les sessions partagent ces fichiers, mais chacune garde ses applications, comptes et réglages.',
   );
 }
 function collect() {
   if (view === 'device') {
+    P.wallpaper = $('#wallMode').value;
+    P.hardware = Object.fromEntries(
+      Object.keys(hardwareFields)
+        .map((k) => [k, $('#' + k).value.trim()])
+        .filter(([, v]) => v),
+    );
     P.device =
       $('#preset').value === 'host'
         ? null
@@ -242,6 +254,7 @@ function collect() {
   }
   if (view === 'system') {
     P.os = $('#os').value;
+    P.root = $('#rootMode').value;
     for (const k of ['clipboard', 'suspend']) P[k] = $('#' + k).checked;
     for (const k of ['fake_wifi', 'fake_touch']) P[k] = $('#' + k).value.trim();
     P.components = {};
@@ -254,6 +267,7 @@ function collect() {
 }
 async function save() {
   collect();
+  if (view === 'device') await saveWall();
   await studio('save', P);
   inst.studio = structuredClone(P);
   dirty = false;
@@ -508,20 +522,26 @@ async function render() {
     return;
   }
   main.innerHTML = `<section><div class="spread"><div class="inline"><h1>${esc(inst.name)}</h1>${status(inst)}${round('edit', 'Modifier la session', 'pencil')}</div>
- <div class="actions">${inst.active ? button('open', 'Ouvrir Android', 'monitor', 'primary') : ''}${startButton(inst)}${round('more', 'Options de session', 'more')}</div></div>
+ <div class="actions">${['device', 'system'].includes(view) ? button('save', 'Enregistrer', 'save', 'outline') : ''}${inst.active ? button('open', 'Ouvrir Android', 'monitor', 'primary') : ''}${startButton(inst)}${round('more', 'Options de session', 'more')}</div></div>
  ${overview.active?.external ? note('Une session extérieure est en cours. Ouvrez Mes sessions pour la gérer.') : ''}
  <div class="tabs">${Object.entries(tabs)
    .map(([k, [label, ico]]) => button(k, label, ico, k === view ? 'selected' : ''))
    .join('')}</div>
- <div id="content">${view === 'apps' ? drop() + '<div id="applist">Lecture des applications…</div>' : { home, device, system, macros }[view]()}</div></section>`;
-  if (view === 'apps') await apps(token);
+ <div id="content">${view === 'apps' ? drop() + '<div id="sources"></div><div id="applist">Lecture des applications…</div>' : { home, device, system, macros }[view]()}</div></section>`;
+  if (view === 'apps') await Promise.all([apps(token), libraryView()]);
+  if (view === 'device') {
+    pendingWall = null;
+    await wallDetails();
+  }
+  if (view === 'system') rootInfo();
   if (view === 'macros') {
     timeline();
     bindShot();
   }
   if (view === 'system') $('#os').disabled = !!inst.last_started_at;
 }
-function create() {
+async function create() {
+  const [lib, common] = await Promise.all([libraryApi('list'), api('/api/wallpaper/read', {})]);
   modal(
     'Nouvelle session',
     field(
@@ -532,24 +552,41 @@ function create() {
       'autofocus required maxlength="40" placeholder="Travail, jeux, tests…"',
     ) +
       `<div class="stack">${select('edition', 'Système Android', { ...editions, host: imageName() }, 'host')}<div id="osInfo">${osInfo('host')}</div>
+ ${rootPicker('host', 'inherit')}
+ ${common.image ? toggle('newWall', 'Utiliser le fond commun', '', true) : ''}
+ ${libraryChoices(lib)}
  ${toggle('share', 'Presse-papiers bidirectionnel', 'Autoriser le partage de texte avec Hyprland.', false)}
  ${field('firstFiles', 'APK à installer au premier démarrage', '', 'file', 'accept=".apk" multiple')}</div>`,
     async () => {
       const files = [...$('#firstFiles').files];
+      const chosen = [...dialog.querySelectorAll('[name=libItem]:checked')].map((x) => x.value);
       const result = await api('/api/instances', {
         name: $('#name').value,
-        profile: { os: $('#edition').value, clipboard: $('#share').checked },
+        profile: {
+          os: $('#edition').value,
+          root: $('#rootMode').value,
+          wallpaper: $('#newWall')?.checked ? 'default' : 'android',
+          clipboard: $('#share').checked,
+        },
       });
       dialog.close();
       id = result.instance_id;
       mi = 0;
       capture = '';
-      view = files.length ? 'apps' : 'device';
+      view = files.length || chosen.length ? 'apps' : 'device';
       await refresh();
-      if (files.length) await upload(files);
+      busy = true;
+      try {
+        for (const item of chosen) await studio('library', { id: item, install: false });
+        if (files.length) await upload(files);
+        else if (chosen.length) await render();
+      } finally {
+        busy = false;
+      }
     },
     'Créer la session',
   );
+  rootInfo();
 }
 function edit() {
   modal(
@@ -594,6 +631,18 @@ async function run(action) {
     toast('Une opération est déjà en cours.');
     return;
   }
+  if (op === 'catalog') return catalog();
+  if (op === 'pageNext' || op === 'pagePrev') {
+    catalogOffset += op === 'pageNext' ? 30 : -30;
+    return showDevices($('#deviceQuery').value);
+  }
+  if (op === 'useDevice') return chooseDevice(index);
+  if (op === 'diagnostic') return inspectDevice();
+  if (op === 'wallPick') return $('#wallFile').click();
+  if (op === 'addFolder') return libraryView('choose');
+  if (op === 'forget') return libraryView('forget', n);
+  if (op === 'scan') return libraryView();
+  if (op === 'apkUse') return useApk(n);
   if (op === 'record') {
     record(!recording);
     return;
@@ -666,7 +715,7 @@ async function run(action) {
       inst.active &&
       view !== 'macros' &&
       confirm(
-        'Appliquer les réglages disponibles maintenant ? Le modèle et le presse-papiers nécessitent un redémarrage.',
+        'Appliquer les réglages disponibles maintenant ? Le modèle, le root, le fond et le presse-papiers nécessitent un redémarrage.',
       )
     ) {
       toast('Application des réglages…', 90000);
@@ -802,10 +851,20 @@ document.onchange = (e) => {
   const t = e.target,
     v = t.value;
   if (t.id === 'edition' || t.id === 'os') $('#osInfo').innerHTML = osInfo(v);
+  if (['edition', 'os', 'rootMode'].includes(t.id)) rootInfo();
+  if (t.id === 'wallMode') {
+    pendingWall = null;
+    task(wallDetails());
+  }
+  if (t.id === 'wallFile') {
+    task(prepareWall(t.files[0]));
+    t.value = '';
+  }
   if (t.id === 'preset') {
     $('#specs').hidden = v === 'host';
     Object.keys(specs).forEach((k, i) => ($('#' + k).value = profiles[v]?.[i] || P.device?.[k] || ''));
     $('#preview').textContent = $('#model').value || 'Waydroid';
+    if (v === 'host') for (const k of Object.keys(hardwareFields)) $('#' + k).value = '';
   }
   if (t.id === 'format' && v) {
     const [w, h] = v.split('x');
