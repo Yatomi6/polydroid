@@ -22,14 +22,22 @@ class Customization(unittest.TestCase):
             real_tempdir = boot_profile.tempfile.TemporaryDirectory
             with (
                 patch.object(boot_profile, "BASE", base),
-                patch.object(boot_profile.tempfile, "TemporaryDirectory", lambda **kw: real_tempdir(dir=base)),
+                patch.object(
+                    boot_profile.tempfile,
+                    "TemporaryDirectory",
+                    lambda **kw: real_tempdir(dir=base),
+                ),
                 patch.object(boot_profile.subprocess, "run") as run,
             ):
                 with mounted({"os": "host", "clean": True}):
                     mount_calls = [call.args[0] for call in run.call_args_list]
                     self.assertTrue(any("--bind" in args for args in mount_calls))
-                    self.assertFalse(any("remount,bind,ro" in args for args in mount_calls))
-                self.assertTrue(any(call.args[0][0] == "umount" for call in run.call_args_list))
+                    self.assertFalse(
+                        any("remount,bind,ro" in args for args in mount_calls)
+                    )
+                self.assertTrue(
+                    any(call.args[0][0] == "umount" for call in run.call_args_list)
+                )
 
     def test_persistent_sources(self):
         with engine_harness() as h:
