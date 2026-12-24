@@ -1508,7 +1508,7 @@ class Engine:
                 )
             return meta
 
-    def delete_instance(self, instance_id: str, backup: bool = True) -> dict[str, Any]:
+    def delete_instance(self, instance_id: str, backup: bool = False) -> dict[str, Any]:
         backup = _bool_param(backup, "backup")
         with self._exclusive("suppression"):
             self._reconcile()

@@ -53,7 +53,9 @@ class PolyDroidHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, address: tuple[str, int], handler, engine: Engine, web_dir: Path):
+    def __init__(
+        self, address: tuple[str, int], handler, engine: Engine, web_dir: Path
+    ):
         self.engine = engine
         self.web_dir = web_dir.resolve()
         super().__init__(address, handler)
@@ -71,7 +73,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         sys.stderr.write("[%s] %s\n" % (self.log_date_time_string(), fmt % args))
 
-    def _send_bytes(self, status: int, data: bytes, content_type: str, extra: dict[str, str] | None = None) -> None:
+    def _send_bytes(
+        self,
+        status: int,
+        data: bytes,
+        content_type: str,
+        extra: dict[str, str] | None = None,
+    ) -> None:
         self.send_response(status)
         if status >= 400:
             # A request rejected before reading its body must not reuse this socket.
@@ -93,7 +101,9 @@ class Handler(BaseHTTPRequestHandler):
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self._send_bytes(status, data, "application/json; charset=utf-8")
 
-    def _send_error_json(self, status: int, code: str, message: str, **extra: Any) -> None:
+    def _send_error_json(
+        self, status: int, code: str, message: str, **extra: Any
+    ) -> None:
         payload: dict[str, Any] = {"ok": False, "error": code, "message": message}
         payload.update(extra)
         self._send_json(status, payload)
@@ -106,7 +116,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def _check_mutation_guard(self) -> None:
         if self.headers.get("X-PolyDroid") != "1":
-            raise ApiError(403, "missing_client_header", "En-tête X-PolyDroid requis pour cette action.")
+            raise ApiError(
+                403,
+                "missing_client_header",
+                "En-tête X-PolyDroid requis pour cette action.",
+            )
         origin = self.headers.get("Origin")
         if origin:
             try:
@@ -130,7 +144,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(length_header)
         except ValueError as exc:
-            raise ApiError(400, "invalid_request", "En-tête Content-Length invalide.") from exc
+            raise ApiError(
+                400, "invalid_request", "En-tête Content-Length invalide."
+            ) from exc
         if length < 0 or length > 8_388_608:
             raise ApiError(413, "request_too_large", "Requête trop volumineuse.")
         if length == 0:
@@ -185,7 +201,9 @@ class Handler(BaseHTTPRequestHandler):
                 if method in ("POST", "PATCH", "DELETE", "PUT"):
                     self._check_mutation_guard()
                 segments = [unquote(part) for part in path.split("/") if part]
-                self._handle_api(method, segments, parse_qs(parsed.query, keep_blank_values=True))
+                self._handle_api(
+                    method, segments, parse_qs(parsed.query, keep_blank_values=True)
+                )
             elif method in ("GET", "HEAD"):
                 self._serve_static(unquote(path))
             else:
@@ -197,10 +215,14 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # garde-fou
             traceback.print_exc()
             with contextlib.suppress(Exception):
-                self._send_error_json(500, "internal_error", "Erreur interne du serveur.")
+                self._send_error_json(
+                    500, "internal_error", "Erreur interne du serveur."
+                )
 
     # ------------------------------------------------------------------- API
-    def _handle_api(self, method: str, segments: list[str], query: dict[str, list[str]]) -> None:
+    def _handle_api(
+        self, method: str, segments: list[str], query: dict[str, list[str]]
+    ) -> None:
         engine = self.server.engine
         if len(segments) < 2 or segments[0] != "api":
             raise ApiError(404, "not_found", "Ressource introuvable.")
@@ -221,9 +243,20 @@ class Handler(BaseHTTPRequestHandler):
             return
         if method == "POST" and len(parts) == 2 and parts[0] == "hub":
             try:
-                result = hub.dispatch(engine, parts[1], self._read_json(allow_empty=True))
-            except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
-                raise ApiError(400, "hub", str(exc)[:350] or "Impossible de réaliser l’action.") from exc
+                result = hub.dispatch(
+                    engine, parts[1], self._read_json(allow_empty=True)
+                )
+            except (
+                OSError,
+                ValueError,
+                TypeError,
+                KeyError,
+                subprocess.SubprocessError,
+                zipfile.BadZipFile,
+            ) as exc:
+                raise ApiError(
+                    400, "hub", str(exc)[:350] or "Impossible de réaliser l’action."
+                ) from exc
             self._send_json(200, {"ok": True, **result})
             return
 
@@ -279,7 +312,9 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["external", "stop"] and method == "POST":
             self._read_json(allow_empty=True)
             result = engine.stop_external()
-            self._send_json(200, {"ok": True, "result": result, "overview": engine.overview()})
+            self._send_json(
+                200, {"ok": True, "result": result, "overview": engine.overview()}
+            )
             return
 
         # /api/instances
@@ -290,9 +325,19 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST":
                 body = self._read_json()
                 meta = engine.create_instance(
-                    body.get("name", ""), body.get("color", "violet"), body.get("notes", ""), body.get("profile"),
+                    body.get("name", ""),
+                    body.get("color", "violet"),
+                    body.get("notes", ""),
+                    body.get("profile"),
                 )
-                self._send_json(201, {"ok": True, "instance_id": meta["id"], "overview": engine.overview()})
+                self._send_json(
+                    201,
+                    {
+                        "ok": True,
+                        "instance_id": meta["id"],
+                        "overview": engine.overview(),
+                    },
+                )
                 return
 
         if len(parts) >= 2 and parts[0] == "instances":
@@ -304,10 +349,19 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 try:
                     if rest[1] == "library":
-                        result=library.use(engine,instance_id,self._read_json())
+                        result = library.use(engine, instance_id, self._read_json())
                     else:
-                        result = studio.handle(engine, instance_id, rest[1], self._read_json(allow_empty=True))
-                except (OSError, TimeoutError, studio.subprocess.SubprocessError) as err:
+                        result = studio.handle(
+                            engine,
+                            instance_id,
+                            rest[1],
+                            self._read_json(allow_empty=True),
+                        )
+                except (
+                    OSError,
+                    TimeoutError,
+                    studio.subprocess.SubprocessError,
+                ) as err:
                     raise ApiError(502, "studio_io", str(err)) from err
                 self._send_json(200, {"ok": True, **result})
                 return
@@ -317,21 +371,29 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, {"ok": True, "overview": engine.overview()})
                 return
             if not rest and method == "DELETE":
-                backup = self._query_flag(query.get("backup"), True)
+                backup = self._query_flag(query.get("backup"), False)
                 result = engine.delete_instance(instance_id, backup=backup)
-                self._send_json(200, {"ok": True, "result": result, "overview": engine.overview()})
+                self._send_json(
+                    200, {"ok": True, "result": result, "overview": engine.overview()}
+                )
                 return
             if rest == ["start"] and method == "POST":
                 body = self._read_json(allow_empty=True)
                 open_ui = body.get("open_ui") if "open_ui" in body else None
                 switch = body.get("switch", False)
-                result = engine.start_instance(instance_id, open_ui=open_ui, switch=switch)
-                self._send_json(200, {"ok": True, "result": result, "overview": engine.overview()})
+                result = engine.start_instance(
+                    instance_id, open_ui=open_ui, switch=switch
+                )
+                self._send_json(
+                    200, {"ok": True, "result": result, "overview": engine.overview()}
+                )
                 return
             if rest == ["stop"] and method == "POST":
                 self._read_json(allow_empty=True)
                 result = engine.stop_instance(instance_id)
-                self._send_json(200, {"ok": True, "result": result, "overview": engine.overview()})
+                self._send_json(
+                    200, {"ok": True, "result": result, "overview": engine.overview()}
+                )
                 return
             if rest == ["open"] and method == "POST":
                 self._read_json(allow_empty=True)
@@ -341,7 +403,9 @@ class Handler(BaseHTTPRequestHandler):
             if rest == ["rotate-identity"] and method == "POST":
                 self._read_json(allow_empty=True)
                 result = engine.rotate_identity(instance_id)
-                self._send_json(200, {"ok": True, "result": result, "overview": engine.overview()})
+                self._send_json(
+                    200, {"ok": True, "result": result, "overview": engine.overview()}
+                )
                 return
             if rest == ["log"] and method == "GET":
                 self._send_json(200, {"ok": True, **engine.instance_log(instance_id)})
@@ -350,7 +414,9 @@ class Handler(BaseHTTPRequestHandler):
                 body = self._read_json(allow_empty=True)
                 note = body.get("note")
                 summary = engine.create_backup(instance_id, note=note)
-                self._send_json(201, {"ok": True, "backup": summary, "overview": engine.overview()})
+                self._send_json(
+                    201, {"ok": True, "backup": summary, "overview": engine.overview()}
+                )
                 return
             if rest == ["apps"] and method == "GET":
                 refresh = self._query_flag(query.get("refresh"), True)
@@ -360,14 +426,21 @@ class Handler(BaseHTTPRequestHandler):
             if rest == ["apps", "install"] and method == "POST":
                 self._handle_apk_upload(instance_id, query)
                 return
-            if len(rest) == 3 and rest[0] == "apps" and rest[2] == "launch" and method == "POST":
+            if (
+                len(rest) == 3
+                and rest[0] == "apps"
+                and rest[2] == "launch"
+                and method == "POST"
+            ):
                 self._read_json(allow_empty=True)
                 result = engine.launch_app(instance_id, rest[1])
                 self._send_json(200, {"ok": True, "result": result})
                 return
             if len(rest) == 2 and rest[0] == "apps" and method == "DELETE":
                 result = engine.remove_app(instance_id, rest[1])
-                self._send_json(200, {"ok": True, "result": result, "overview": engine.overview()})
+                self._send_json(
+                    200, {"ok": True, "result": result, "overview": engine.overview()}
+                )
                 return
 
         # /api/backups
@@ -380,13 +453,17 @@ class Handler(BaseHTTPRequestHandler):
             filename = parts[1]
             if len(parts) == 2 and method == "DELETE":
                 result = engine.delete_backup(filename)
-                self._send_json(200, {"ok": True, "result": result, "overview": engine.overview()})
+                self._send_json(
+                    200, {"ok": True, "result": result, "overview": engine.overview()}
+                )
                 return
             if len(parts) == 3 and parts[2] == "restore" and method == "POST":
                 body = self._read_json(allow_empty=True)
                 safety = body.get("safety_backup", True)
                 result = engine.restore_backup(filename, safety_backup=safety)
-                self._send_json(200, {"ok": True, "result": result, "overview": engine.overview()})
+                self._send_json(
+                    200, {"ok": True, "result": result, "overview": engine.overview()}
+                )
                 return
             if len(parts) == 3 and parts[2] == "download" and method == "GET":
                 path = engine._backup_path(filename)
@@ -395,7 +472,9 @@ class Handler(BaseHTTPRequestHandler):
 
         raise ApiError(404, "not_found", "Ressource introuvable.")
 
-    def _handle_apk_upload(self, instance_id: str, query: dict[str, list[str]], queue=False) -> None:
+    def _handle_apk_upload(
+        self, instance_id: str, query: dict[str, list[str]], queue=False
+    ) -> None:
         engine = self.server.engine
         if queue:
             engine._load_meta(instance_id)
@@ -405,11 +484,15 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(length_header or "")
         except ValueError as exc:
-            raise ApiError(411, "length_required", "Taille du fichier APK manquante.") from exc
+            raise ApiError(
+                411, "length_required", "Taille du fichier APK manquante."
+            ) from exc
         if length <= 0:
             raise ApiError(400, "empty_apk", "Le fichier APK est vide.")
         if length > MAX_BACKUP_BYTES:
-            raise ApiError(413, "apk_too_large", "Fichier trop volumineux (limite : 2 Gio).")
+            raise ApiError(
+                413, "apk_too_large", "Fichier trop volumineux (limite : 2 Gio)."
+            )
         original_name = (query.get("name") or ["application.apk"])[0][:200]
         target = engine.new_upload_path(instance_id)
         try:
@@ -418,18 +501,26 @@ class Handler(BaseHTTPRequestHandler):
                 while remaining > 0:
                     chunk = self.rfile.read(min(1024 * 1024, remaining))
                     if not chunk:
-                        raise ApiError(400, "upload_interrupted", "Téléversement interrompu.")
+                        raise ApiError(
+                            400, "upload_interrupted", "Téléversement interrompu."
+                        )
                     fh.write(chunk)
                     remaining -= len(chunk)
             if queue:
-                result = studio.handle(engine, instance_id, "queue", {"name": original_name}, target)
+                result = studio.handle(
+                    engine, instance_id, "queue", {"name": original_name}, target
+                )
             else:
-                result = engine.install_apk(instance_id, target, original_name=original_name)
+                result = engine.install_apk(
+                    instance_id, target, original_name=original_name
+                )
         except BaseException:
             with contextlib.suppress(OSError):
                 target.unlink()
             raise
-        self._send_json(200, {"ok": True, "result": result, "overview": engine.overview()})
+        self._send_json(
+            200, {"ok": True, "result": result, "overview": engine.overview()}
+        )
 
     def _send_download(self, path: Path, filename: str) -> None:
         try:
@@ -441,7 +532,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/gzip")
             self.send_header("Content-Length", str(size))
-            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+            self.send_header(
+                "Content-Disposition", f'attachment; filename="{filename}"'
+            )
             self.send_header("Cache-Control", "no-store")
             for key, value in SECURITY_HEADERS.items():
                 self.send_header(key, value)
@@ -485,30 +578,62 @@ class Handler(BaseHTTPRequestHandler):
         self._send_bytes(200, data, ctype, extra)
 
 
-def create_server(engine: Engine, host: str = "127.0.0.1", port: int = DEFAULT_PORT,
-                  web_dir: Path | None = None, quiet: bool = False) -> PolyDroidHTTPServer:
-    server = PolyDroidHTTPServer((host, port), Handler, engine, Path(web_dir or WEB_DIR))
+def create_server(
+    engine: Engine,
+    host: str = "127.0.0.1",
+    port: int = DEFAULT_PORT,
+    web_dir: Path | None = None,
+    quiet: bool = False,
+) -> PolyDroidHTTPServer:
+    server = PolyDroidHTTPServer(
+        (host, port), Handler, engine, Path(web_dir or WEB_DIR)
+    )
     server.quiet = quiet  # type: ignore[attr-defined]
     return server
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=f"{APP_NAME} — gestionnaire multi-instance Waydroid")
-    parser.add_argument("--host", default="127.0.0.1", help="Adresse d'écoute (127.0.0.1 par défaut)")
-    parser.add_argument("--port", type=int, default=int(os.environ.get("POLYDROID_PORT", DEFAULT_PORT)))
-    parser.add_argument("--home", default=None, help="Dossier de données PolyDroid (défaut : ~/.local/share/polydroid)")
+    parser = argparse.ArgumentParser(
+        description=f"{APP_NAME} — gestionnaire multi-instance Waydroid"
+    )
+    parser.add_argument(
+        "--host", default="127.0.0.1", help="Adresse d'écoute (127.0.0.1 par défaut)"
+    )
+    parser.add_argument(
+        "--port", type=int, default=int(os.environ.get("POLYDROID_PORT", DEFAULT_PORT))
+    )
+    parser.add_argument(
+        "--home",
+        default=None,
+        help="Dossier de données PolyDroid (défaut : ~/.local/share/polydroid)",
+    )
     parser.add_argument("--web-dir", default=None, help="Dossier de l'interface web")
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args(argv)
     if args.host not in ("127.0.0.1", "localhost", "::1"):
-        print("Refus : PolyDroid doit écouter sur l'interface locale (127.0.0.1).", file=sys.stderr)
+        print(
+            "Refus : PolyDroid doit écouter sur l'interface locale (127.0.0.1).",
+            file=sys.stderr,
+        )
         return 2
     engine = Engine(home=args.home or None)
-    server = create_server(engine, args.host, args.port, Path(args.web_dir) if args.web_dir else None, quiet=args.quiet)
+    server = create_server(
+        engine,
+        args.host,
+        args.port,
+        Path(args.web_dir) if args.web_dir else None,
+        quiet=args.quiet,
+    )
     host, port = server.server_address[:2]
     display_host = "127.0.0.1" if host in ("127.0.0.1", "0.0.0.0", "") else host
-    print(f"{APP_NAME} {__version__} — interface : http://{display_host}:{port}", flush=True)
-    print("Ctrl+C pour quitter (les sessions Waydroid restent gérées par PolyDroid).", flush=True)
+    print(
+        f"{APP_NAME} {__version__} — interface : http://{display_host}:{port}",
+        flush=True,
+    )
+    print(
+        "Ctrl+C pour quitter (les sessions Waydroid restent gérées par PolyDroid).",
+        flush=True,
+    )
     try:
         server.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:
