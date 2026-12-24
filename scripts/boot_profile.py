@@ -114,7 +114,6 @@ def mounted(profile):
             src.chmod(0o644)
             subprocess.run(["mount", "--bind", src, dst], check=True)
             stack.callback(subprocess.run, ["umount", "-l", dst], check=True)
-            subprocess.run(["mount", "-o", "remount,bind,ro", dst], check=True)
 
         if variant != "host":
             if variant == "custom" or re.fullmatch("rom-[a-z0-9_-]{1,48}", variant):

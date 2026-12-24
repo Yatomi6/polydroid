@@ -5,11 +5,32 @@ import zipfile
 from polydroid import library, studio, wallpaper
 from polydroid.engine import ApiError
 from polydroid.util import atomic_write_json
-from scripts.boot_profile import extra_properties
+from scripts.boot_profile import extra_properties, mounted
 from tests.support import engine_harness
 
 
 class Customization(unittest.TestCase):
+    def test_temporary_config_stays_writable_for_waydroid(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from scripts import boot_profile
+
+        with TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            (base / "waydroid.cfg").write_text("[waydroid]\nmount_overlays = True\n")
+            (base / "waydroid_base.prop").write_text("ro.test=1\n")
+            real_tempdir = boot_profile.tempfile.TemporaryDirectory
+            with (
+                patch.object(boot_profile, "BASE", base),
+                patch.object(boot_profile.tempfile, "TemporaryDirectory", lambda **kw: real_tempdir(dir=base)),
+                patch.object(boot_profile.subprocess, "run") as run,
+            ):
+                with mounted({"os": "host", "clean": True}):
+                    mount_calls = [call.args[0] for call in run.call_args_list]
+                    self.assertTrue(any("--bind" in args for args in mount_calls))
+                    self.assertFalse(any("remount,bind,ro" in args for args in mount_calls))
+                self.assertTrue(any(call.args[0][0] == "umount" for call in run.call_args_list))
+
     def test_persistent_sources(self):
         with engine_harness() as h:
             e = h.engine
