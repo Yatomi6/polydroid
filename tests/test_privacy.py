@@ -6,6 +6,7 @@ from unittest.mock import patch, Mock
 from polydroid import admin, studio
 from polydroid.engine import ApiError
 from scripts.guest_privacy import apply
+from scripts.session_admin import remove_instance
 from tests.support import engine_harness, ROOT
 
 
@@ -32,6 +33,31 @@ class PrivacyTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             apply(android)
 
+    def test_privileged_delete_scoped_to_instance(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary)
+            instances = home / ".local/share/polydroid/instances"
+            target = instances / "a1b2c3d4"
+            data = target / "xdg/waydroid/data/adb"
+            data.mkdir(parents=True)
+            (data / "root-owned-marker").write_text("test")
+            with (
+                patch.dict(os.environ, {"PKEXEC_UID": str(os.getuid())}),
+                patch(
+                    "scripts.session_admin.pwd.getpwuid",
+                    return_value=type("User", (), {"pw_dir": str(home)})(),
+                ),
+            ):
+                remove_instance(
+                    {"instance": target.name, "instances_root": str(instances)}
+                )
+            self.assertFalse(target.exists())
+
     def test_admin_protocol(self):
         program = f"""
 import contextlib,sys
@@ -42,7 +68,9 @@ def boot(profile):
     yield
 def limits(profile):
     print(profile['kind'])
-serve(boot,limits)
+def remove(profile):
+    pass
+serve(boot,limits,remove)
 """
         session = admin.Admin()
         self.addCleanup(session.close)
@@ -59,6 +87,8 @@ serve(boot,limits)
             for kind in ("resources", "network"):
                 with session.request("limits", dict(kind=kind)) as result:
                     self.assertEqual(result["text"], kind + "\n")
+            with session.request("delete", {"instance": "a1b2c3d4"}) as result:
+                self.assertTrue(result["deleted"])
             self.assertTrue(session.active())
             self.assertEqual(launch.call_count, 1)
             session.close()

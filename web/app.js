@@ -886,7 +886,13 @@ async function run(action) {
       await api(base() + '/backups', {});
     } else if (op === 'delete') {
       if (!confirm('Sauvegarder puis supprimer ' + inst.name + ' et sa file d’APK ?')) return;
-      await api(base() + '?backup=true', {}, 'DELETE');
+      try {
+        await api(base() + '?backup=true', {}, 'DELETE');
+      } catch (error) {
+        if (!confirm('La sauvegarde a échoué. Supprimer définitivement cette session sans sauvegarde ?'))
+          throw error;
+        await api(base() + '?backup=false', {}, 'DELETE');
+      }
       view = 'sessions';
       capture = '';
     } else if (op === 'rotate') {

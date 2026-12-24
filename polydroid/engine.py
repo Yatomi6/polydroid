@@ -46,7 +46,9 @@ from .util import (
 )
 
 ID_RE = re.compile(r"^[0-9a-f]{8}$")
-BACKUP_RE = re.compile(r"^([0-9a-f]{8})__(\d{8}-\d{6})(?:__([a-z0-9-]{1,32}))?\.tar\.gz$")
+BACKUP_RE = re.compile(
+    r"^([0-9a-f]{8})__(\d{8}-\d{6})(?:__([a-z0-9-]{1,32}))?\.tar\.gz$"
+)
 PACKAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+$")
 MAX_INSTANCES = 32
 MAX_BACKUP_NOTE = 160
@@ -83,11 +85,19 @@ def _clean_text(value: Any, field: str, max_len: int, allow_empty: bool = False)
         raise ApiError(400, "invalid_value", f"Le champ « {field} » est invalide.")
     cleaned = " ".join(value.split())
     if not cleaned and not allow_empty:
-        raise ApiError(400, "invalid_value", f"Le champ « {field} » ne peut pas être vide.")
+        raise ApiError(
+            400, "invalid_value", f"Le champ « {field} » ne peut pas être vide."
+        )
     if len(cleaned) > max_len:
-        raise ApiError(400, "invalid_value", f"Le champ « {field} » dépasse {max_len} caractères.")
+        raise ApiError(
+            400, "invalid_value", f"Le champ « {field} » dépasse {max_len} caractères."
+        )
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned):
-        raise ApiError(400, "invalid_value", f"Le champ « {field} » contient des caractères interdits.")
+        raise ApiError(
+            400,
+            "invalid_value",
+            f"Le champ « {field} » contient des caractères interdits.",
+        )
     return cleaned
 
 
@@ -105,7 +115,9 @@ def _clean_notes(value: Any) -> str:
 
 def _bool_param(value: Any, field: str) -> bool:
     if not isinstance(value, bool):
-        raise ApiError(400, "invalid_value", f"Le paramètre « {field} » doit être un booléen.")
+        raise ApiError(
+            400, "invalid_value", f"Le paramètre « {field} » doit être un booléen."
+        )
     return value
 
 
@@ -143,7 +155,13 @@ class Engine:
         data = read_json(self.state_path, None)
         state = copy.deepcopy(DEFAULT_STATE)
         if isinstance(data, dict):
-            state.update({key: value for key, value in data.items() if key in ("version", "settings", "active", "activity")})
+            state.update(
+                {
+                    key: value
+                    for key, value in data.items()
+                    if key in ("version", "settings", "active", "activity")
+                }
+            )
         if not isinstance(state.get("settings"), dict):
             state["settings"] = {"dnd_on_start": True}
         state["settings"].setdefault("dnd_on_start", True)
@@ -162,13 +180,21 @@ class Engine:
     @contextlib.contextmanager
     def _exclusive(self, _label: str = "opération") -> Iterator[None]:
         if not self._op_lock.acquire(blocking=False):
-            raise ApiError(409, "busy", "Une autre opération est déjà en cours. Patientez quelques secondes.")
+            raise ApiError(
+                409,
+                "busy",
+                "Une autre opération est déjà en cours. Patientez quelques secondes.",
+            )
         fd: int | None = None
         try:
             fd = os.open(self.home / ".operation.lock", os.O_RDWR | os.O_CREAT, 0o600)
             with try_flock(fd, True) as got:
                 if not got:
-                    raise ApiError(409, "busy", "Une autre fenêtre PolyDroid agit déjà sur les instances.")
+                    raise ApiError(
+                        409,
+                        "busy",
+                        "Une autre fenêtre PolyDroid agit déjà sur les instances.",
+                    )
                 yield
         finally:
             if fd is not None:
@@ -178,7 +204,11 @@ class Engine:
 
     def _set_transition(self, instance_id: str | None, status: str, name: str) -> None:
         with self._state_lock:
-            self._transition = {"instance_id": instance_id, "status": status, "name": name}
+            self._transition = {
+                "instance_id": instance_id,
+                "status": status,
+                "name": name,
+            }
 
     def _clear_transition(self) -> None:
         with self._state_lock:
@@ -283,7 +313,9 @@ class Engine:
         meta["updated_at"] = utcnow_iso()
         atomic_write_json(self._meta_path(meta["id"]), meta, mode=0o600)
 
-    def _safe_reload_meta(self, instance_id: str, fallback: dict[str, Any]) -> dict[str, Any]:
+    def _safe_reload_meta(
+        self, instance_id: str, fallback: dict[str, Any]
+    ) -> dict[str, Any]:
         try:
             return self._load_meta(instance_id)
         except ApiError:
@@ -296,7 +328,11 @@ class Engine:
         except OSError:
             return metas
         for entry in entries:
-            if not entry.is_dir() or entry.is_symlink() or not ID_RE.fullmatch(entry.name):
+            if (
+                not entry.is_dir()
+                or entry.is_symlink()
+                or not ID_RE.fullmatch(entry.name)
+            ):
                 continue
             if not (entry / "instance.json").is_file():
                 continue
@@ -304,7 +340,9 @@ class Engine:
                 metas.append(self._load_meta(entry.name))
             except ApiError:
                 continue
-        metas.sort(key=lambda item: (item.get("created_at") or "", item.get("name") or ""))
+        metas.sort(
+            key=lambda item: (item.get("created_at") or "", item.get("name") or "")
+        )
         return metas
 
     def _all_macs(self, exclude_id: str | None = None) -> set[str]:
@@ -338,11 +376,23 @@ class Engine:
         available = bool(binary and version)
         initialized = self.runtime.initialized() if available else False
         lxc_version: str | None = None
-        lxc_bin = os.environ.get("POLYDROID_LXC_INFO_BIN") or shutil.which("lxc-info") or "/usr/bin/lxc-info"
+        lxc_bin = (
+            os.environ.get("POLYDROID_LXC_INFO_BIN")
+            or shutil.which("lxc-info")
+            or "/usr/bin/lxc-info"
+        )
         if os.path.exists(lxc_bin):
             try:
-                proc = subprocess.run([lxc_bin, "--version"], capture_output=True, text=True, timeout=4, check=False)
-                match = re.search(r"(\d+\.\d+(?:\.\d+)?)", (proc.stdout or "") + (proc.stderr or ""))
+                proc = subprocess.run(
+                    [lxc_bin, "--version"],
+                    capture_output=True,
+                    text=True,
+                    timeout=4,
+                    check=False,
+                )
+                match = re.search(
+                    r"(\d+\.\d+(?:\.\d+)?)", (proc.stdout or "") + (proc.stderr or "")
+                )
                 if match:
                     lxc_version = match.group(1)
             except (OSError, subprocess.SubprocessError):
@@ -371,7 +421,10 @@ class Engine:
                 "version": osr.get("VERSION_ID", ""),
                 "pretty": osr.get("PRETTY_NAME", osr.get("NAME", "Linux")),
             },
-            "template": {"android_label": self.runtime.image_label(), "image_bytes": image_bytes},
+            "template": {
+                "android_label": self.runtime.image_label(),
+                "image_bytes": image_bytes,
+            },
         }
         self._runtime_cache = (now, copy.deepcopy(base))
         return base
@@ -402,7 +455,13 @@ class Engine:
         total = 0
         if path.is_dir():
             try:
-                proc = subprocess.run(["du", "-sb", str(path)], capture_output=True, text=True, timeout=8, check=False)
+                proc = subprocess.run(
+                    ["du", "-sb", str(path)],
+                    capture_output=True,
+                    text=True,
+                    timeout=8,
+                    check=False,
+                )
                 if proc.returncode == 0 and proc.stdout.strip():
                     total = int(proc.stdout.split()[0])
                 else:
@@ -452,7 +511,12 @@ class Engine:
                     member = tf.next()
                 except (tarfile.TarError, EOFError, OSError):
                     return None
-                if member is None or member.name != "manifest.json" or not member.isfile() or member.size > 100_000:
+                if (
+                    member is None
+                    or member.name != "manifest.json"
+                    or not member.isfile()
+                    or member.size > 100_000
+                ):
                     return None
                 extracted = tf.extractfile(member)
                 if extracted is None:
@@ -467,7 +531,10 @@ class Engine:
         instance_id = match.group(1) if match else ""
         manifest = self._read_backup_manifest(path) or {}
         stat = path.stat()
-        instance_exists = bool(instance_id) and (self.instances_dir / instance_id / "instance.json").is_file()
+        instance_exists = (
+            bool(instance_id)
+            and (self.instances_dir / instance_id / "instance.json").is_file()
+        )
         created_at = manifest.get("created_at")
         if not isinstance(created_at, str) or not created_at:
             created_at = datetime_from_timestamp(stat.st_mtime)
@@ -494,9 +561,15 @@ class Engine:
         files: list[Path] = []
         try:
             for path in self.backups_dir.iterdir():
-                if not path.is_file() or path.is_symlink() or not BACKUP_RE.fullmatch(path.name):
+                if (
+                    not path.is_file()
+                    or path.is_symlink()
+                    or not BACKUP_RE.fullmatch(path.name)
+                ):
                     continue
-                if instance_id is not None and not path.name.startswith(instance_id + "__"):
+                if instance_id is not None and not path.name.startswith(
+                    instance_id + "__"
+                ):
                     continue
                 files.append(path)
         except OSError:
@@ -504,14 +577,23 @@ class Engine:
         files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
         items = [self._backup_summary(path) for path in files]
         total_bytes = sum(item["size_bytes"] for item in items)
-        return {"backups": items, "count": len(items), "total_bytes": total_bytes, "total_label": human_bytes(total_bytes)}
+        return {
+            "backups": items,
+            "count": len(items),
+            "total_bytes": total_bytes,
+            "total_label": human_bytes(total_bytes),
+        }
 
     def _backup_usage(self) -> tuple[int, int]:
         count = 0
         total = 0
         try:
             for path in self.backups_dir.iterdir():
-                if path.is_file() and not path.is_symlink() and BACKUP_RE.fullmatch(path.name):
+                if (
+                    path.is_file()
+                    and not path.is_symlink()
+                    and BACKUP_RE.fullmatch(path.name)
+                ):
                     count += 1
                     total += path.stat().st_size
         except OSError:
@@ -521,8 +603,14 @@ class Engine:
     def _backup_files_for(self, instance_id: str) -> list[Path]:
         try:
             return sorted(
-                (p for p in self.backups_dir.iterdir()
-                 if p.is_file() and not p.is_symlink() and p.name.startswith(instance_id + "__") and BACKUP_RE.fullmatch(p.name)),
+                (
+                    p
+                    for p in self.backups_dir.iterdir()
+                    if p.is_file()
+                    and not p.is_symlink()
+                    and p.name.startswith(instance_id + "__")
+                    and BACKUP_RE.fullmatch(p.name)
+                ),
                 key=lambda p: p.stat().st_mtime,
                 reverse=True,
             )
@@ -537,20 +625,32 @@ class Engine:
         except TypeError:
             pass  # Python < 3.12 : repli avec validation manuelle
         except tarfile.TarError as exc:
-            raise ApiError(400, "backup_invalid", f"Sauvegarde illisible ou dangereuse : {exc}") from exc
+            raise ApiError(
+                400, "backup_invalid", f"Sauvegarde illisible ou dangereuse : {exc}"
+            ) from exc
         base = destination.resolve()
         members = tf.getmembers()
         for member in members:
             name = member.name
             target = (destination / name).resolve()
-            if Path(name).is_absolute() or os.path.commonpath([str(base), str(target)]) != str(base):
-                raise ApiError(400, "backup_invalid", "La sauvegarde contient un chemin interdit.")
+            if Path(name).is_absolute() or os.path.commonpath(
+                [str(base), str(target)]
+            ) != str(base):
+                raise ApiError(
+                    400, "backup_invalid", "La sauvegarde contient un chemin interdit."
+                )
             if member.isdev() or member.isfifo() or member.issym() or member.islnk():
-                raise ApiError(400, "backup_invalid", "La sauvegarde contient un lien ou périphérique interdit.")
+                raise ApiError(
+                    400,
+                    "backup_invalid",
+                    "La sauvegarde contient un lien ou périphérique interdit.",
+                )
         try:
             tf.extractall(destination, members=members)
         except (tarfile.TarError, OSError) as exc:
-            raise ApiError(400, "backup_invalid", f"Sauvegarde illisible : {exc}") from exc
+            raise ApiError(
+                400, "backup_invalid", f"Sauvegarde illisible : {exc}"
+            ) from exc
 
     def _verify_checksum(self, path: Path) -> None:
         sidecar = self._sidecar_path(path)
@@ -568,10 +668,15 @@ class Engine:
                 for chunk in iter(lambda: fh.read(1024 * 1024), b""):
                     digest.update(chunk)
         except OSError as exc:
-            raise ApiError(500, "backup_read_failed", f"Lecture impossible : {exc}") from exc
+            raise ApiError(
+                500, "backup_read_failed", f"Lecture impossible : {exc}"
+            ) from exc
         if digest.hexdigest() != expected:
-            raise ApiError(400, "backup_corrupted",
-                           "La somme de contrôle de cette sauvegarde ne correspond pas. Elle est corrompue ou modifiée.")
+            raise ApiError(
+                400,
+                "backup_corrupted",
+                "La somme de contrôle de cette sauvegarde ne correspond pas. Elle est corrompue ou modifiée.",
+            )
 
     def _create_backup_locked(
         self,
@@ -582,13 +687,26 @@ class Engine:
     ) -> dict[str, Any]:
         instance_id = meta["id"]
         if self._is_locked(instance_id):
-            raise ApiError(409, "instance_active", "Arrêtez l'instance avant de créer une sauvegarde.")
+            raise ApiError(
+                409,
+                "instance_active",
+                "Arrêtez l'instance avant de créer une sauvegarde.",
+            )
         inst_dir = self._inst_dir(instance_id)
         xdg = self._xdg_dir(instance_id)
         if not xdg.is_dir():
-            raise ApiError(500, "data_missing", "Le dossier de données de l'instance est introuvable.")
+            raise ApiError(
+                500,
+                "data_missing",
+                "Le dossier de données de l'instance est introuvable.",
+            )
         if suffix is None:
-            suffix = {"manual": None, "auto": "auto", "pre-restore": "avant-restauration", "pre-delete": "avant-suppression"}.get(kind)
+            suffix = {
+                "manual": None,
+                "auto": "auto",
+                "pre-restore": "avant-restauration",
+                "pre-delete": "avant-suppression",
+            }.get(kind)
         if suffix is not None and not re.fullmatch(r"[a-z0-9-]{1,32}", suffix):
             suffix = "auto"
         stamp = now_local_compact()
@@ -644,7 +762,9 @@ class Engine:
                     digest.update(chunk)
             os.chmod(tmp, 0o600)
             os.replace(tmp, final)
-            atomic_write_text_mode(self._sidecar_path(final), f"{digest.hexdigest()}  {filename}\n", 0o600)
+            atomic_write_text_mode(
+                self._sidecar_path(final), f"{digest.hexdigest()}  {filename}\n", 0o600
+            )
             self._invalidate_size(instance_id)
         except (OSError, tarfile.TarError, ValueError) as exc:
             with contextlib.suppress(OSError):
@@ -653,50 +773,88 @@ class Engine:
                 final.unlink()
             with contextlib.suppress(OSError):
                 self._sidecar_path(final).unlink()
-            raise ApiError(500, "backup_failed", f"Impossible de créer la sauvegarde : {exc}") from exc
+            raise ApiError(
+                500, "backup_failed", f"Impossible de créer la sauvegarde : {exc}"
+            ) from exc
         return self._backup_summary(final)
 
-    def create_backup(self, instance_id: str, note: str | None = None) -> dict[str, Any]:
+    def create_backup(
+        self, instance_id: str, note: str | None = None
+    ) -> dict[str, Any]:
         if note is not None:
-            note = _clean_text(note, "note", MAX_BACKUP_NOTE, allow_empty=True) if note.strip() else ""
+            note = (
+                _clean_text(note, "note", MAX_BACKUP_NOTE, allow_empty=True)
+                if note.strip()
+                else ""
+            )
         with self._exclusive("sauvegarde"):
             self._reconcile()
             meta = self._load_meta(instance_id)
-            summary = self._create_backup_locked(meta, "manual", suffix=None, notes=note or "")
+            summary = self._create_backup_locked(
+                meta, "manual", suffix=None, notes=note or ""
+            )
             self._log_locked(
                 f"Sauvegarde créée pour {meta['name']} ({summary['size_label']})",
-                "backup", "success", meta=meta,
+                "backup",
+                "success",
+                meta=meta,
             )
             return summary
 
-    def restore_backup(self, filename: str, safety_backup: bool = True) -> dict[str, Any]:
+    def restore_backup(
+        self, filename: str, safety_backup: bool = True
+    ) -> dict[str, Any]:
         path = self._backup_path(filename)
         manifest = self._read_backup_manifest(path)
-        if not manifest or manifest.get("app") != "polydroid" or manifest.get("format") != 1:
-            raise ApiError(400, "backup_invalid", "Cette sauvegarde est illisible ou n'est pas une sauvegarde PolyDroid.")
+        if (
+            not manifest
+            or manifest.get("app") != "polydroid"
+            or manifest.get("format") != 1
+        ):
+            raise ApiError(
+                400,
+                "backup_invalid",
+                "Cette sauvegarde est illisible ou n'est pas une sauvegarde PolyDroid.",
+            )
         instance_id = str(manifest.get("instance_id") or filename.split("__")[0])
         if not ID_RE.fullmatch(instance_id):
-            raise ApiError(400, "backup_invalid", "Sauvegarde invalide : identifiant d'instance absent.")
+            raise ApiError(
+                400,
+                "backup_invalid",
+                "Sauvegarde invalide : identifiant d'instance absent.",
+            )
         with self._exclusive("restauration"):
             self._reconcile()
             try:
                 meta = self._load_meta(instance_id)
             except ApiError as exc:
-                raise ApiError(404, "instance_missing",
-                               "L'instance d'origine de cette sauvegarde n'existe plus. Recréez une instance ou téléchargez l'archive.") from exc
+                raise ApiError(
+                    404,
+                    "instance_missing",
+                    "L'instance d'origine de cette sauvegarde n'existe plus. Recréez une instance ou téléchargez l'archive.",
+                ) from exc
             if self._is_locked(instance_id):
-                raise ApiError(409, "instance_active", "Arrêtez l'instance avant de restaurer une sauvegarde.")
+                raise ApiError(
+                    409,
+                    "instance_active",
+                    "Arrêtez l'instance avant de restaurer une sauvegarde.",
+                )
             self._verify_checksum(path)
             safety: dict[str, Any] | None = None
             if safety_backup:
                 try:
                     safety = self._create_backup_locked(
-                        meta, "pre-restore", suffix="avant-restauration",
+                        meta,
+                        "pre-restore",
+                        suffix="avant-restauration",
                         notes="Créée automatiquement avant restauration",
                     )
                 except ApiError as exc:
-                    raise ApiError(500, "backup_failed",
-                                   f"Impossible de créer la sauvegarde de sécurité avant restauration : {exc.message}") from exc
+                    raise ApiError(
+                        500,
+                        "backup_failed",
+                        f"Impossible de créer la sauvegarde de sécurité avant restauration : {exc.message}",
+                    ) from exc
 
             inst_dir = self._inst_dir(instance_id)
             tmp = Path(tempfile.mkdtemp(prefix=".restore-", dir=str(inst_dir)))
@@ -708,10 +866,16 @@ class Engine:
                     with tarfile.open(path, "r:gz") as tf:
                         self._extract_safely(tf, tmp)
                 except (tarfile.TarError, OSError, EOFError) as exc:
-                    raise ApiError(400, "backup_invalid", f"Sauvegarde illisible : {exc}") from exc
+                    raise ApiError(
+                        400, "backup_invalid", f"Sauvegarde illisible : {exc}"
+                    ) from exc
                 extracted_xdg = tmp / "xdg"
                 if not extracted_xdg.is_dir() or extracted_xdg.is_symlink():
-                    raise ApiError(400, "backup_invalid", "La sauvegarde ne contient pas de dossier de données valide.")
+                    raise ApiError(
+                        400,
+                        "backup_invalid",
+                        "La sauvegarde ne contient pas de dossier de données valide.",
+                    )
                 if xdg.exists():
                     os.replace(xdg, old_xdg)
                 os.replace(extracted_xdg, xdg)
@@ -722,10 +886,18 @@ class Engine:
                     try:
                         clean_identity = validate_identity(new_identity)
                     except ValueError as exc:
-                        raise ApiError(400, "backup_invalid", f"Identité sauvegardée invalide : {exc}") from exc
+                        raise ApiError(
+                            400,
+                            "backup_invalid",
+                            f"Identité sauvegardée invalide : {exc}",
+                        ) from exc
                     meta["identity"] = clean_identity
                     with contextlib.suppress(TypeError, ValueError):
-                        meta["identity_revision"] = int(manifest.get("identity_revision") or meta.get("identity_revision") or 1)
+                        meta["identity_revision"] = int(
+                            manifest.get("identity_revision")
+                            or meta.get("identity_revision")
+                            or 1
+                        )
                     if isinstance(manifest.get("identity_rotated_at"), str):
                         meta["identity_rotated_at"] = manifest["identity_rotated_at"]
                 if "studio" in manifest:
@@ -755,10 +927,17 @@ class Engine:
 
             self._invalidate_instance(instance_id)
             self._log_locked(
-                f"Sauvegarde restaurée pour {meta['name']}" + (" (sauvegarde de sécurité créée)" if safety else ""),
-                "restore", "success", meta=meta,
+                f"Sauvegarde restaurée pour {meta['name']}"
+                + (" (sauvegarde de sécurité créée)" if safety else ""),
+                "restore",
+                "success",
+                meta=meta,
             )
-            return {"restored": filename, "instance_id": instance_id, "safety_backup": safety}
+            return {
+                "restored": filename,
+                "instance_id": instance_id,
+                "safety_backup": safety,
+            }
 
     def delete_backup(self, filename: str) -> dict[str, Any]:
         path = self._backup_path(filename)
@@ -775,7 +954,10 @@ class Engine:
         if not st.get("available", True):
             # Statut Waydroid indisponible : ne pas finaliser à tort une session active.
             return
-        running = bool(st.get("running") and st.get("container", "").upper() in ("RUNNING", "FROZEN"))
+        running = bool(
+            st.get("running")
+            and st.get("container", "").upper() in ("RUNNING", "FROZEN")
+        )
         with self._state_lock:
             active = copy.deepcopy(self.state.get("active"))
         if active and not running:
@@ -818,7 +1000,9 @@ class Engine:
             if instance_id:
                 try:
                     meta = self._load_meta(instance_id)
-                    meta["seconds"]=meta.get("seconds",0)+fleet.elapsed(active.get("started_at"))
+                    meta["seconds"] = meta.get("seconds", 0) + fleet.elapsed(
+                        active.get("started_at")
+                    )
                     meta["last_stopped_at"] = utcnow_iso()
                     self._save_meta(meta)
                     self._invalidate_live(instance_id)
@@ -835,8 +1019,12 @@ class Engine:
                     if warnings:
                         message += " — " + " ; ".join(warnings)
                     self._append_activity_locked(
-                        message, "stop", "warn" if warnings else "info",
-                        meta=meta, instance_id=instance_id, instance_name=name,
+                        message,
+                        "stop",
+                        "warn" if warnings else "info",
+                        meta=meta,
+                        instance_id=instance_id,
+                        instance_name=name,
                         color=(meta or active).get("color"),
                     )
                 self._save_state_locked()
@@ -856,15 +1044,20 @@ class Engine:
             if not stopped:
                 self.runtime.terminate_process(proc, timeout=6.0)
                 if not self.runtime.wait_until_stopped(timeout=6.0):
-                    raise ApiError(500, "stop_failed",
-                                   "Waydroid n'a pas répondu à la demande d'arrêt. Réessayez ou redémarrez waydroid-container.")
+                    raise ApiError(
+                        500,
+                        "stop_failed",
+                        "Waydroid n'a pas répondu à la demande d'arrêt. Réessayez ou redémarrez waydroid-container.",
+                    )
             self.runtime.terminate_process(proc, timeout=3.0)
             self._finalize_active()
         finally:
             self._clear_transition()
 
     # ------------------------------------------------------------- cycle de vie
-    def start_instance(self, instance_id: str, open_ui: bool | None = None, switch: bool = False) -> dict[str, Any]:
+    def start_instance(
+        self, instance_id: str, open_ui: bool | None = None, switch: bool = False
+    ) -> dict[str, Any]:
         if open_ui is not None:
             open_ui = _bool_param(open_ui, "open_ui")
         switch = _bool_param(switch, "switch")
@@ -872,10 +1065,17 @@ class Engine:
             self._reconcile()
             meta = self._load_meta(instance_id)
             if not self.runtime.binary:
-                raise ApiError(400, "waydroid_missing", "Waydroid n'est pas installé sur cette machine.")
+                raise ApiError(
+                    400,
+                    "waydroid_missing",
+                    "Waydroid n'est pas installé sur cette machine.",
+                )
             if not self.runtime.initialized():
-                raise ApiError(400, "waydroid_not_initialized",
-                               "Waydroid n'est pas initialisé. Lancez « waydroid init » une fois, puis réessayez.")
+                raise ApiError(
+                    400,
+                    "waydroid_not_initialized",
+                    "Waydroid n'est pas initialisé. Lancez « waydroid init » une fois, puis réessayez.",
+                )
             st = self.runtime.status()
             with self._state_lock:
                 active = copy.deepcopy(self.state.get("active"))
@@ -890,21 +1090,31 @@ class Engine:
                         other_meta = self._load_meta(other_id)
                         other_name = other_meta["name"]
                     except ApiError:
-                        other_meta = {"id": other_id, "name": active.get("name") or "une autre instance"}
+                        other_meta = {
+                            "id": other_id,
+                            "name": active.get("name") or "une autre instance",
+                        }
                         other_name = other_meta["name"]
                     if not switch:
                         raise ApiError(
-                            409, "instance_active",
+                            409,
+                            "instance_active",
                             f"« {other_name} » est déjà démarrée. Waydroid 1.6.3 ne permet qu'une seule session à la fois.",
-                            active_instance_id=other_id, active_name=other_name,
+                            active_instance_id=other_id,
+                            active_name=other_name,
                         )
                     self._actual_stop(other_meta)
                     st = self.runtime.status()
                     if st.get("running"):
-                        raise ApiError(500, "stop_failed", "Impossible d'arrêter l'instance active avant de basculer.")
+                        raise ApiError(
+                            500,
+                            "stop_failed",
+                            "Impossible d'arrêter l'instance active avant de basculer.",
+                        )
                 else:
                     raise ApiError(
-                        409, "external_session",
+                        409,
+                        "external_session",
                         "Une session Waydroid extérieure est active. Arrêtez-la avant de démarrer une instance PolyDroid.",
                     )
             elif active:
@@ -916,7 +1126,9 @@ class Engine:
             if open_ui is None:
                 open_ui = bool(meta["settings"].get("auto_open_ui", True))
             self._set_transition(instance_id, "starting", meta["name"])
-            self._log_locked(f"Démarrage de {meta['name']}…", "start", "info", meta=meta)
+            self._log_locked(
+                f"Démarrage de {meta['name']}…", "start", "info", meta=meta
+            )
 
             log_path = self._log_path(instance_id)
             xdg = self._xdg_dir(instance_id)
@@ -937,7 +1149,9 @@ class Engine:
                     raise RuntimeError(f"Assistant privilégié : {exc}") from exc
 
                 with self._state_lock:
-                    dnd_setting = bool(self.state.get("settings", {}).get("dnd_on_start", True))
+                    dnd_setting = bool(
+                        self.state.get("settings", {}).get("dnd_on_start", True)
+                    )
                 if dnd_setting:
                     previous = self.dnd.state()
                     if previous == "off":
@@ -950,15 +1164,19 @@ class Engine:
                     elif previous == "on":
                         dnd_previous = "on"
                     else:
-                        dnd_warning = "Notifications Omarchy : shell Omarchy indisponible."
+                        dnd_warning = (
+                            "Notifications Omarchy : shell Omarchy indisponible."
+                        )
 
                 studio.check_storage(self, instance_id)
                 ensure_private_dir(xdg / "waydroid" / "data")
                 profile = studio.validate(meta.get("studio", {}), meta)
                 with studio.boot(profile):
-                    wallpaper.apply(self,instance_id,profile)
-                    clipboard = "no" if profile.get("privateMode", True) else profile.get(
-                        "clipMode", profile.get("clipboard", False)
+                    wallpaper.apply(self, instance_id, profile)
+                    clipboard = (
+                        "no"
+                        if profile.get("privateMode", True)
+                        else profile.get("clipMode", profile.get("clipboard", False))
                     )
                     proc = self.runtime.start_session_process(xdg, log_path, clipboard)
                     with self._state_lock:
@@ -966,9 +1184,13 @@ class Engine:
                     st = self.runtime.wait_until_running()
                 if st is None:
                     tail = tail_text(log_path, max_lines=6)
-                    message = "La session Waydroid n'a pas démarré dans le délai imparti."
+                    message = (
+                        "La session Waydroid n'a pas démarré dans le délai imparti."
+                    )
                     if tail:
-                        message += " Dernières lignes : " + " | ".join(tail.splitlines())
+                        message += " Dernières lignes : " + " | ".join(
+                            tail.splitlines()
+                        )
                     raise RuntimeError(message)
 
                 studio.session_guard(self, instance_id)()
@@ -990,8 +1212,11 @@ class Engine:
                 with self._state_lock:
                     self.state["active"] = active_record
                     self._append_activity_locked(
-                        f"{meta['name']} démarrée" + (" (identité réseau appliquée)" if helper_applied else ""),
-                        "start", "success", meta=meta,
+                        f"{meta['name']} démarrée"
+                        + (" (identité réseau appliquée)" if helper_applied else ""),
+                        "start",
+                        "success",
+                        meta=meta,
                     )
                     self._save_state_locked()
                     state_recorded = True
@@ -1044,8 +1269,15 @@ class Engine:
                 meta["last_error"] = message
                 with contextlib.suppress(OSError):
                     self._save_meta(meta)
-                self._log_locked(f"Échec du démarrage de {meta['name']} : {message}", "error", "error", meta=meta)
-                raise ApiError(500, "start_failed", f"Échec du démarrage : {message}") from exc
+                self._log_locked(
+                    f"Échec du démarrage de {meta['name']} : {message}",
+                    "error",
+                    "error",
+                    meta=meta,
+                )
+                raise ApiError(
+                    500, "start_failed", f"Échec du démarrage : {message}"
+                ) from exc
             finally:
                 self._clear_transition()
 
@@ -1057,15 +1289,22 @@ class Engine:
                 active = copy.deepcopy(self.state.get("active"))
             if not active:
                 if self.runtime.status().get("running"):
-                    raise ApiError(409, "external_session",
-                                   "Cette session Waydroid n'est pas gérée par PolyDroid. Arrêtez-la depuis le bandeau « session extérieure ».")
+                    raise ApiError(
+                        409,
+                        "external_session",
+                        "Cette session Waydroid n'est pas gérée par PolyDroid. Arrêtez-la depuis le bandeau « session extérieure ».",
+                    )
                 return {"stopped": True, "already_stopped": True}
             if active.get("instance_id") != instance_id:
                 try:
                     other_name = self._load_meta(active["instance_id"])["name"]
                 except ApiError:
                     other_name = active.get("name") or "une autre instance"
-                raise ApiError(409, "not_active", f"L'instance active est « {other_name} », pas celle-ci.")
+                raise ApiError(
+                    409,
+                    "not_active",
+                    f"L'instance active est « {other_name} », pas celle-ci.",
+                )
             self._actual_stop(meta)
             return {"stopped": True}
 
@@ -1075,21 +1314,31 @@ class Engine:
             with self._state_lock:
                 active = copy.deepcopy(self.state.get("active"))
             if active:
-                raise ApiError(409, "not_external", "La session active est gérée par PolyDroid ; arrêtez son instance.")
+                raise ApiError(
+                    409,
+                    "not_external",
+                    "La session active est gérée par PolyDroid ; arrêtez son instance.",
+                )
             if not self.runtime.status().get("running"):
                 return {"stopped": True, "already_stopped": True}
             self._set_transition(None, "stopping", "Session extérieure")
             try:
                 self.runtime.stop_session(None, timeout=20.0)
                 if not self.runtime.wait_until_stopped(timeout=25.0):
-                    raise ApiError(500, "stop_failed", "La session Waydroid extérieure n'a pas répondu.")
+                    raise ApiError(
+                        500,
+                        "stop_failed",
+                        "La session Waydroid extérieure n'a pas répondu.",
+                    )
                 self._log_locked("Session Waydroid extérieure arrêtée", "stop", "info")
             finally:
                 self._clear_transition()
             return {"stopped": True}
 
     def _open_ui_process(self, instance_id: str) -> None:
-        proc = self.runtime.open_full_ui(self._xdg_dir(instance_id), self._log_path(instance_id))
+        proc = self.runtime.open_full_ui(
+            self._xdg_dir(instance_id), self._log_path(instance_id)
+        )
         self._reap(proc)
 
     def open_instance_ui(self, instance_id: str) -> dict[str, Any]:
@@ -1101,10 +1350,16 @@ class Engine:
         if transition:
             raise ApiError(409, "busy", "Une opération est en cours sur les instances.")
         if not active or active.get("instance_id") != instance_id:
-            raise ApiError(409, "not_running", f"« {meta['name']} » n'est pas démarrée.")
+            raise ApiError(
+                409, "not_running", f"« {meta['name']} » n'est pas démarrée."
+            )
         if not self.runtime.status().get("running"):
             self._finalize_active()
-            raise ApiError(409, "not_running", f"« {meta['name']} » n'est plus en cours d'exécution.")
+            raise ApiError(
+                409,
+                "not_running",
+                f"« {meta['name']} » n'est plus en cours d'exécution.",
+            )
         self._open_ui_process(instance_id)
         return {"opened": True}
 
@@ -1115,10 +1370,14 @@ class Engine:
 
         thread = threading.Thread(target=_wait, daemon=True)
         thread.start()
-        self._reaper_threads = [t for t in self._reaper_threads if t.is_alive()] + [thread]
+        self._reaper_threads = [t for t in self._reaper_threads if t.is_alive()] + [
+            thread
+        ]
 
     # ------------------------------------------------------------- instances
-    def create_instance(self, name: str, color: str = "violet", notes: str = "", profile=None) -> dict[str, Any]:
+    def create_instance(
+        self, name: str, color: str = "violet", notes: str = "", profile=None
+    ) -> dict[str, Any]:
         clean_name = _clean_text(name, "nom", 40)
         if color not in COLORS:
             raise ApiError(400, "invalid_color", "Couleur invalide.")
@@ -1126,17 +1385,32 @@ class Engine:
         with self._exclusive("création"):
             existing = self._load_all_meta()
             if len(existing) >= MAX_INSTANCES:
-                raise ApiError(409, "too_many_instances", f"Limite de {MAX_INSTANCES} instances atteinte.")
-            if any(item["name"].casefold() == clean_name.casefold() for item in existing):
-                raise ApiError(409, "duplicate_name", f"Une instance s'appelle déjà « {clean_name} ».")
+                raise ApiError(
+                    409,
+                    "too_many_instances",
+                    f"Limite de {MAX_INSTANCES} instances atteinte.",
+                )
+            if any(
+                item["name"].casefold() == clean_name.casefold() for item in existing
+            ):
+                raise ApiError(
+                    409,
+                    "duplicate_name",
+                    f"Une instance s'appelle déjà « {clean_name} ».",
+                )
             instance_id = ""
             for _ in range(50):
                 candidate = secrets.token_hex(4)
-                if candidate != "00000000" and not (self.instances_dir / candidate).exists():
+                if (
+                    candidate != "00000000"
+                    and not (self.instances_dir / candidate).exists()
+                ):
                     instance_id = candidate
                     break
             if not instance_id:
-                raise ApiError(500, "id_failed", "Impossible de générer un identifiant d'instance.")
+                raise ApiError(
+                    500, "id_failed", "Impossible de générer un identifiant d'instance."
+                )
             now = utcnow_iso()
             identity = generate_identity(self._all_macs())
             meta = {
@@ -1166,26 +1440,43 @@ class Engine:
                 self._save_meta(meta)
             except OSError as exc:
                 shutil.rmtree(inst_dir, ignore_errors=True)
-                raise ApiError(500, "create_failed", f"Impossible de créer les dossiers : {exc}") from exc
+                raise ApiError(
+                    500, "create_failed", f"Impossible de créer les dossiers : {exc}"
+                ) from exc
             self._invalidate_instance(instance_id)
-            self._log_locked(f"Instance « {meta['name']} » créée", "create", "success", meta=meta)
+            self._log_locked(
+                f"Instance « {meta['name']} » créée", "create", "success", meta=meta
+            )
             return meta
 
-    def update_instance(self, instance_id: str, patch: dict[str, Any]) -> dict[str, Any]:
+    def update_instance(
+        self, instance_id: str, patch: dict[str, Any]
+    ) -> dict[str, Any]:
         if not isinstance(patch, dict):
             raise ApiError(400, "invalid_body", "Requête invalide.")
         allowed = {"name", "color", "notes", "settings"}
         unknown = set(patch) - allowed
         if unknown:
-            raise ApiError(400, "invalid_field", "Champ non modifiable : " + ", ".join(sorted(unknown)))
+            raise ApiError(
+                400,
+                "invalid_field",
+                "Champ non modifiable : " + ", ".join(sorted(unknown)),
+            )
         with self._exclusive("modification"):
             meta = self._load_meta(instance_id)
             old_name = meta["name"]
             if "name" in patch:
                 clean_name = _clean_text(patch["name"], "nom", 40)
-                if any(item["name"].casefold() == clean_name.casefold() and item["id"] != instance_id
-                       for item in self._load_all_meta()):
-                    raise ApiError(409, "duplicate_name", f"Une instance s'appelle déjà « {clean_name} ».")
+                if any(
+                    item["name"].casefold() == clean_name.casefold()
+                    and item["id"] != instance_id
+                    for item in self._load_all_meta()
+                ):
+                    raise ApiError(
+                        409,
+                        "duplicate_name",
+                        f"Une instance s'appelle déjà « {clean_name} ».",
+                    )
                 meta["name"] = clean_name
             if "color" in patch:
                 if patch["color"] not in COLORS:
@@ -1209,7 +1500,12 @@ class Engine:
                     active["color"] = meta["color"]
                     self._save_state_locked()
             if meta["name"] != old_name:
-                self._log_locked(f"Instance renommée : « {old_name} » → « {meta['name']} »", "edit", "info", meta=meta)
+                self._log_locked(
+                    f"Instance renommée : « {old_name} » → « {meta['name']} »",
+                    "edit",
+                    "info",
+                    meta=meta,
+                )
             return meta
 
     def delete_instance(self, instance_id: str, backup: bool = True) -> dict[str, Any]:
@@ -1218,29 +1514,57 @@ class Engine:
             self._reconcile()
             meta = self._load_meta(instance_id)
             if self._is_locked(instance_id):
-                raise ApiError(409, "instance_active", "Arrêtez l'instance avant de la supprimer.")
+                raise ApiError(
+                    409, "instance_active", "Arrêtez l'instance avant de la supprimer."
+                )
             backup_summary: dict[str, Any] | None = None
             if backup:
                 backup_summary = self._create_backup_locked(
-                    meta, "pre-delete", suffix="avant-suppression",
+                    meta,
+                    "pre-delete",
+                    suffix="avant-suppression",
                     notes="Créée automatiquement avant suppression",
                 )
             inst_dir = self._inst_dir(instance_id)
             try:
                 shutil.rmtree(inst_dir)
+            except PermissionError:
+                from .admin import session
+
+                try:
+                    with session.request(
+                        "delete",
+                        {
+                            "instance": instance_id,
+                            "instances_root": str(self.instances_dir),
+                        },
+                    ):
+                        pass
+                except Exception as exc:
+                    raise ApiError(
+                        500, "delete_failed", f"Suppression impossible : {exc}"
+                    ) from exc
             except OSError as exc:
-                raise ApiError(500, "delete_failed", f"Suppression impossible : {exc}") from exc
+                raise ApiError(
+                    500, "delete_failed", f"Suppression impossible : {exc}"
+                ) from exc
             self._invalidate_instance(instance_id)
             self._procs.pop(instance_id, None)
             self._log_locked(
-                f"Instance « {meta['name']} » supprimée" + (" — sauvegarde conservée" if backup_summary else ""),
-                "delete", "warn",
-                instance_id=instance_id, instance_name=meta["name"], color=meta["color"],
+                f"Instance « {meta['name']} » supprimée"
+                + (" — sauvegarde conservée" if backup_summary else ""),
+                "delete",
+                "warn",
+                instance_id=instance_id,
+                instance_name=meta["name"],
+                color=meta["color"],
             )
             return {"deleted": instance_id, "backup": backup_summary}
 
     # -------------------------------------------------------------- identité
-    def _rotate_locked(self, meta: dict[str, Any], auto: bool = False) -> dict[str, Any]:
+    def _rotate_locked(
+        self, meta: dict[str, Any], auto: bool = False
+    ) -> dict[str, Any]:
         instance_id = meta["id"]
         existing_macs = self._all_macs(exclude_id=instance_id)
         new_identity = generate_identity(existing_macs)
@@ -1255,7 +1579,11 @@ class Engine:
         self._save_meta(meta)
         self._invalidate_instance(instance_id)
         live = inspect_identity(data_dir)
-        self._live_cache[instance_id] = (data_dir, time.monotonic(), copy.deepcopy(live))
+        self._live_cache[instance_id] = (
+            data_dir,
+            time.monotonic(),
+            copy.deepcopy(live),
+        )
         data_changed = bool(report["ssaid_rows"] or report["gsf_updated"])
         if auto:
             message = f"Rotation automatique de l'identité de {meta['name']}"
@@ -1265,7 +1593,9 @@ class Engine:
             message += " (profil appareil, SSAID et GSF ID)"
         else:
             message += " (profil appareil ; SSAID/GSF générés par Android au premier démarrage)"
-        self._log_locked(message, "identity", "warn" if report["warnings"] else "success", meta=meta)
+        self._log_locked(
+            message, "identity", "warn" if report["warnings"] else "success", meta=meta
+        )
         return {
             "instance_id": instance_id,
             "revision": meta["identity_revision"],
@@ -1281,8 +1611,11 @@ class Engine:
             self._reconcile()
             meta = self._load_meta(instance_id)
             if self._is_locked(instance_id):
-                raise ApiError(409, "instance_active",
-                               "Arrêtez l'instance avant de faire tourner son identité. Android doit être hors tension pour modifier ses identifiants sans risque.")
+                raise ApiError(
+                    409,
+                    "instance_active",
+                    "Arrêtez l'instance avant de faire tourner son identité. Android doit être hors tension pour modifier ses identifiants sans risque.",
+                )
             return self._rotate_locked(meta, auto=False)
 
     def instance_log(self, instance_id: str) -> dict[str, Any]:
@@ -1291,7 +1624,9 @@ class Engine:
             "instance_id": instance_id,
             "name": meta["name"],
             "path": str(self._log_path(instance_id)),
-            "text": tail_text(self._log_path(instance_id), max_lines=160, max_bytes=40000),
+            "text": tail_text(
+                self._log_path(instance_id), max_lines=160, max_bytes=40000
+            ),
         }
 
     # ------------------------------------------------------------ applications
@@ -1314,27 +1649,52 @@ class Engine:
             active = copy.deepcopy(self.state.get("active"))
             transition = copy.deepcopy(self._transition)
         if transition:
-            raise ApiError(409, "busy", "Une opération est en cours sur cette instance.")
+            raise ApiError(
+                409, "busy", "Une opération est en cours sur cette instance."
+            )
         if not active or active.get("instance_id") != instance_id:
-            raise ApiError(409, "not_running", f"« {meta['name']} » n'est pas démarrée.")
+            raise ApiError(
+                409, "not_running", f"« {meta['name']} » n'est pas démarrée."
+            )
         if not self.runtime.status().get("running"):
             self._finalize_active()
-            raise ApiError(409, "not_running", f"« {meta['name']} » n'est plus en cours d'exécution.")
+            raise ApiError(
+                409,
+                "not_running",
+                f"« {meta['name']} » n'est plus en cours d'exécution.",
+            )
 
     def apps_list(self, instance_id: str, refresh: bool = True) -> dict[str, Any]:
         meta = self._load_meta(instance_id)
         with self._state_lock:
             active = copy.deepcopy(self.state.get("active"))
-        running = bool(active and active.get("instance_id") == instance_id and self.runtime.status().get("running"))
+        running = bool(
+            active
+            and active.get("instance_id") == instance_id
+            and self.runtime.status().get("running")
+        )
         cache = self._read_apps_cache(instance_id)
         if not running:
-            return {"running": False, "apps": [], "cached": cache["apps"], "fetched_at": cache["fetched_at"],
-                    "message": "Démarrez l'instance pour lister et gérer ses applications."}
+            return {
+                "running": False,
+                "apps": [],
+                "cached": cache["apps"],
+                "fetched_at": cache["fetched_at"],
+                "message": "Démarrez l'instance pour lister et gérer ses applications.",
+            }
         if not refresh and cache["apps"]:
-            return {"running": True, "apps": cache["apps"], "fetched_at": cache["fetched_at"]}
+            return {
+                "running": True,
+                "apps": cache["apps"],
+                "fetched_at": cache["fetched_at"],
+            }
         ok, apps, err = self.runtime.app_list(self._xdg_dir(instance_id))
         if not ok:
-            raise ApiError(502, "app_list_failed", "Impossible de lister les applications : " + summarize_error(err))
+            raise ApiError(
+                502,
+                "app_list_failed",
+                "Impossible de lister les applications : " + summarize_error(err),
+            )
         self._save_apps_cache(instance_id, apps)
         return {"running": True, "apps": apps, "fetched_at": utcnow_iso()}
 
@@ -1348,7 +1708,9 @@ class Engine:
         tmp_dir = ensure_private_dir(self._tmp_dir(instance_id))
         return tmp_dir / f"upload-{secrets.token_hex(6)}.apk"
 
-    def install_apk(self, instance_id: str, apk_path: Path, original_name: str | None = None) -> dict[str, Any]:
+    def install_apk(
+        self, instance_id: str, apk_path: Path, original_name: str | None = None
+    ) -> dict[str, Any]:
         apk_path = Path(apk_path)
         try:
             with self._exclusive("installation d'application"):
@@ -1360,21 +1722,40 @@ class Engine:
                         magic = fh.read(4)
                     size = apk_path.stat().st_size
                 except OSError as exc:
-                    raise ApiError(400, "upload_missing", f"Fichier APK introuvable : {exc}") from exc
+                    raise ApiError(
+                        400, "upload_missing", f"Fichier APK introuvable : {exc}"
+                    ) from exc
                 if size <= 0:
                     raise ApiError(400, "empty_apk", "Le fichier APK est vide.")
                 if magic != b"PK\x03\x04":
-                    raise ApiError(400, "invalid_apk", "Le fichier choisi n'est pas un APK Android valide (archive ZIP attendue).")
+                    raise ApiError(
+                        400,
+                        "invalid_apk",
+                        "Le fichier choisi n'est pas un APK Android valide (archive ZIP attendue).",
+                    )
                 studio.session_guard(self, instance_id)()
-                ok, message = self.runtime.app_install(self._xdg_dir(instance_id), apk_path, timeout=300.0)
+                ok, message = self.runtime.app_install(
+                    self._xdg_dir(instance_id), apk_path, timeout=300.0
+                )
                 if not ok:
-                    raise ApiError(502, "app_install_failed", "Échec de l'installation : " + summarize_error(message))
+                    raise ApiError(
+                        502,
+                        "app_install_failed",
+                        "Échec de l'installation : " + summarize_error(message),
+                    )
                 safe_name = ""
                 if original_name:
-                    safe_name = "".join(ch for ch in os.path.basename(original_name) if 32 <= ord(ch) < 127)[:80]
+                    safe_name = "".join(
+                        ch
+                        for ch in os.path.basename(original_name)
+                        if 32 <= ord(ch) < 127
+                    )[:80]
                 self._log_locked(
-                    f"Application installée dans « {meta['name']} »" + (f" ({safe_name})" if safe_name else ""),
-                    "app", "success", meta=meta,
+                    f"Application installée dans « {meta['name']} »"
+                    + (f" ({safe_name})" if safe_name else ""),
+                    "app",
+                    "success",
+                    meta=meta,
                 )
                 ok_list, apps, _err = self.runtime.app_list(self._xdg_dir(instance_id))
                 if ok_list:
@@ -1392,14 +1773,35 @@ class Engine:
             self._reconcile()
             meta = self._load_meta(instance_id)
             self._ensure_running(meta)
-            if meta.get("studio",{}).get("windowMode")=="unified" and self.runtime.binary=="/usr/bin/waydroid":
+            if (
+                meta.get("studio", {}).get("windowMode") == "unified"
+                and self.runtime.binary == "/usr/bin/waydroid"
+            ):
                 studio.session_guard(self, instance_id)()
-                result=subprocess.run(["/usr/bin/python3",str(studio.ROOT/"scripts/unified.py"),"app","launch",package],env=self.runtime._env(self._xdg_dir(instance_id)),capture_output=True,timeout=35,text=True)
-                ok,message=result.returncode==0,result.stderr
+                result = subprocess.run(
+                    [
+                        "/usr/bin/python3",
+                        str(studio.ROOT / "scripts/unified.py"),
+                        "app",
+                        "launch",
+                        package,
+                    ],
+                    env=self.runtime._env(self._xdg_dir(instance_id)),
+                    capture_output=True,
+                    timeout=35,
+                    text=True,
+                )
+                ok, message = result.returncode == 0, result.stderr
             else:
-                ok, message = self.runtime.app_launch(self._xdg_dir(instance_id), package)
+                ok, message = self.runtime.app_launch(
+                    self._xdg_dir(instance_id), package
+                )
             if not ok:
-                raise ApiError(502, "app_launch_failed", "Impossible de lancer l'application : " + summarize_error(message))
+                raise ApiError(
+                    502,
+                    "app_launch_failed",
+                    "Impossible de lancer l'application : " + summarize_error(message),
+                )
             return {"launched": package}
 
     def remove_app(self, instance_id: str, package: str) -> dict[str, Any]:
@@ -1411,8 +1813,18 @@ class Engine:
             self._ensure_running(meta)
             ok, message = self.runtime.app_remove(self._xdg_dir(instance_id), package)
             if not ok:
-                raise ApiError(502, "app_remove_failed", "Impossible de désinstaller l'application : " + summarize_error(message))
-            self._log_locked(f"Application {package} désinstallée de « {meta['name']} »", "app", "info", meta=meta)
+                raise ApiError(
+                    502,
+                    "app_remove_failed",
+                    "Impossible de désinstaller l'application : "
+                    + summarize_error(message),
+                )
+            self._log_locked(
+                f"Application {package} désinstallée de « {meta['name']} »",
+                "app",
+                "info",
+                meta=meta,
+            )
             ok_list, apps, _err = self.runtime.app_list(self._xdg_dir(instance_id))
             if ok_list:
                 self._save_apps_cache(instance_id, apps)
@@ -1430,8 +1842,10 @@ class Engine:
                 self.state["settings"]["dnd_on_start"] = enabled
                 if changed:
                     self._append_activity_locked(
-                        "Silence automatique des notifications Omarchy " + ("activé" if enabled else "désactivé"),
-                        "settings", "info",
+                        "Silence automatique des notifications Omarchy "
+                        + ("activé" if enabled else "désactivé"),
+                        "settings",
+                        "info",
                     )
                 self._save_state_locked()
         return {"dnd_on_start": enabled}
@@ -1441,15 +1855,26 @@ class Engine:
         with self._exclusive("notifications"):
             status = self.dnd.status()
             if not status.get("available"):
-                raise ApiError(503, "omarchy_unavailable",
-                               "Le mode Ne pas déranger d'Omarchy n'est pas accessible : " + (status.get("error") or "omarchy-shell indisponible") + ".")
+                raise ApiError(
+                    503,
+                    "omarchy_unavailable",
+                    "Le mode Ne pas déranger d'Omarchy n'est pas accessible : "
+                    + (status.get("error") or "omarchy-shell indisponible")
+                    + ".",
+                )
             result = self.dnd.set(enabled)
             if result != ("on" if enabled else "off"):
-                raise ApiError(502, "dnd_failed", "Omarchy n'a pas confirmé le changement du mode Ne pas déranger.")
+                raise ApiError(
+                    502,
+                    "dnd_failed",
+                    "Omarchy n'a pas confirmé le changement du mode Ne pas déranger.",
+                )
             with self._state_lock:
                 self._append_activity_locked(
-                    "Notifications Omarchy : mode Ne pas déranger " + ("activé" if enabled else "désactivé"),
-                    "notifications", "info",
+                    "Notifications Omarchy : mode Ne pas déranger "
+                    + ("activé" if enabled else "désactivé"),
+                    "notifications",
+                    "info",
                 )
                 self._save_state_locked()
         return {"dnd": result}
@@ -1462,7 +1887,9 @@ class Engine:
         running = bool(st.get("running"))
         with self._state_lock:
             active_record = copy.deepcopy(self.state.get("active"))
-            active_running = bool(active_record and running and active_record.get("instance_id"))
+            active_running = bool(
+                active_record and running and active_record.get("instance_id")
+            )
             external = bool(running and not active_record)
             settings = copy.deepcopy(self.state.get("settings", {}))
             activity = copy.deepcopy(self.state.get("activity", [])[:24])
@@ -1473,12 +1900,17 @@ class Engine:
             "container": st.get("container"),
             "external": external,
             "ip": st.get("ip"),
-            "error": None if not st.get("error") or st.get("available", True) else st.get("error"),
+            "error": None
+            if not st.get("error") or st.get("available", True)
+            else st.get("error"),
         }
         if transition:
             runtime_info["session"]["transition"] = copy.deepcopy(transition)
 
-        runtime_ready = bool(runtime_info["waydroid"]["available"] and runtime_info["waydroid"]["initialized"])
+        runtime_ready = bool(
+            runtime_info["waydroid"]["available"]
+            and runtime_info["waydroid"]["initialized"]
+        )
         runtime_reason = None
         if not runtime_info["waydroid"]["available"]:
             runtime_reason = "Waydroid est introuvable sur cette machine."
@@ -1506,12 +1938,18 @@ class Engine:
                     latest_backup = {
                         "filename": latest_path.name,
                         "size_bytes": latest_path.stat().st_size,
-                        "created_at": datetime_from_timestamp(latest_path.stat().st_mtime),
+                        "created_at": datetime_from_timestamp(
+                            latest_path.stat().st_mtime
+                        ),
                     }
                 except OSError:
                     latest_backup = None
 
-            own_transition = transition if transition and transition.get("instance_id") == iid else None
+            own_transition = (
+                transition
+                if transition and transition.get("instance_id") == iid
+                else None
+            )
             any_transition = transition is not None
             is_active = active_id == iid
             if own_transition:
@@ -1534,46 +1972,64 @@ class Engine:
             elif is_active:
                 blocked_reason = "Cette instance est déjà démarrée."
 
-            instances.append({
-                "id": iid,
-                "name": meta["name"],
-                "color": meta["color"],
-                "notes": meta.get("notes", ""),
-                "status": status,
-                "studio": meta.get("studio", {}),
-                "status_label": status_label,
-                "active": is_active,
-                "created_at": meta.get("created_at"),
-                "updated_at": meta.get("updated_at"),
-                "last_started_at": meta.get("last_started_at"),
-                "last_stopped_at": meta.get("last_stopped_at"),
-                "last_error": meta.get("last_error"),
-                "seconds":meta.get("seconds",0)+(fleet.elapsed(active_record.get("started_at")) if is_active else 0),
-                "os_locked":bool(meta.get("last_started_at") or meta.get("os_locked")),
-                "active_since": active_record.get("started_at") if is_active else None,
-                "settings": copy.deepcopy(meta["settings"]),
-                "identity": identity_for_display(meta["identity"], live),
-                "identity_revision": meta.get("identity_revision", 1),
-                "identity_rotated_at": meta.get("identity_rotated_at"),
-                "rotation_count": meta.get("rotation_count", 0),
-                "live_identity": live,
-                "data_path": str(data_dir),
-                "data_exists": data_dir.is_dir(),
-                "size_bytes": size,
-                "size_label": human_bytes(size),
-                "apps_count": len(app_cache["apps"]) if app_cache.get("fetched_at") else None,
-                "apps_fetched_at": app_cache.get("fetched_at"),
-                "backups_count": len(backup_files),
-                "latest_backup": latest_backup,
-                "can_start": bool(runtime_ready and not is_active and not any_transition and not external),
-                "can_stop": bool(is_active and not any_transition),
-                "can_open": bool(is_active and not any_transition),
-                "can_backup": bool(not locked),
-                "can_rotate": bool(not locked),
-                "can_delete": bool(not locked),
-                "switch_needed": switch_needed,
-                "blocked_reason": blocked_reason,
-            })
+            instances.append(
+                {
+                    "id": iid,
+                    "name": meta["name"],
+                    "color": meta["color"],
+                    "notes": meta.get("notes", ""),
+                    "status": status,
+                    "studio": meta.get("studio", {}),
+                    "status_label": status_label,
+                    "active": is_active,
+                    "created_at": meta.get("created_at"),
+                    "updated_at": meta.get("updated_at"),
+                    "last_started_at": meta.get("last_started_at"),
+                    "last_stopped_at": meta.get("last_stopped_at"),
+                    "last_error": meta.get("last_error"),
+                    "seconds": meta.get("seconds", 0)
+                    + (
+                        fleet.elapsed(active_record.get("started_at"))
+                        if is_active
+                        else 0
+                    ),
+                    "os_locked": bool(
+                        meta.get("last_started_at") or meta.get("os_locked")
+                    ),
+                    "active_since": active_record.get("started_at")
+                    if is_active
+                    else None,
+                    "settings": copy.deepcopy(meta["settings"]),
+                    "identity": identity_for_display(meta["identity"], live),
+                    "identity_revision": meta.get("identity_revision", 1),
+                    "identity_rotated_at": meta.get("identity_rotated_at"),
+                    "rotation_count": meta.get("rotation_count", 0),
+                    "live_identity": live,
+                    "data_path": str(data_dir),
+                    "data_exists": data_dir.is_dir(),
+                    "size_bytes": size,
+                    "size_label": human_bytes(size),
+                    "apps_count": len(app_cache["apps"])
+                    if app_cache.get("fetched_at")
+                    else None,
+                    "apps_fetched_at": app_cache.get("fetched_at"),
+                    "backups_count": len(backup_files),
+                    "latest_backup": latest_backup,
+                    "can_start": bool(
+                        runtime_ready
+                        and not is_active
+                        and not any_transition
+                        and not external
+                    ),
+                    "can_stop": bool(is_active and not any_transition),
+                    "can_open": bool(is_active and not any_transition),
+                    "can_backup": bool(not locked),
+                    "can_rotate": bool(not locked),
+                    "can_delete": bool(not locked),
+                    "switch_needed": switch_needed,
+                    "blocked_reason": blocked_reason,
+                }
+            )
 
         active_summary: dict[str, Any] | None = None
         if active_id:
@@ -1622,7 +2078,9 @@ class Engine:
 def datetime_from_timestamp(ts: float) -> str:
     from datetime import datetime, timezone
 
-    return datetime.fromtimestamp(ts, tz=timezone.utc).replace(microsecond=0).isoformat()
+    return (
+        datetime.fromtimestamp(ts, tz=timezone.utc).replace(microsecond=0).isoformat()
+    )
 
 
 def summarize_error(text: str, limit: int = 320) -> str:
