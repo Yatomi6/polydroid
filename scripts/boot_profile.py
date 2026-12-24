@@ -95,7 +95,8 @@ def extra_properties(hardware, clean):
     return lines
 
 
-def main(profile):
+@contextlib.contextmanager
+def mounted(profile):
     os.environ.clear()
     os.environ["PATH"] = "/usr/bin"
     cfg = configparser.ConfigParser(interpolation=None)
@@ -160,6 +161,11 @@ def main(profile):
                 "\n".join([x for x in old if x.split("=")[0] not in keys] + lines)
                 + "\n",
             )
+        yield
+
+
+def main(profile):
+    with mounted(profile):
         print("ready", flush=True)
         select.select([sys.stdin], [], [], 100)
 

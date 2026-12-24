@@ -57,3 +57,13 @@ Les règles réseau s’appliquent après démarrage dans l’espace réseau Way
 Les onglets PolyDroid relancent ou rappellent les applications ouvertes depuis la session. Ils ne fusionnent pas des surfaces Wayland. Les transferts de PNG et de fichiers sont manuels via **Fichiers**. Ils passent entre le presse-papiers Wayland et le stockage partagé Android. Les copies locales provenant du presse-papiers restent dans `Clipboard`. La corbeille Android déplace les documents dans `/sdcard/Corbeille-PolyDroid`. Pour restaurer un document, choisir Déplacer et renseigner le chemin complet. Aucune purge automatique.
 
 Pour le studio avancé, les rapports et la ligne de commande, consulter [le guide des agents](agents.md).
+
+## Confidentialité et autorisations
+
+Dans **Outils de la session → Fenêtres et partage**, la confidentialité renforcée est active par défaut, y compris pour les anciens profils sans choix explicite. Redémarrer la session après modification. Elle coupe la passerelle automatique de texte. Les transferts manuels restent disponibles. Une fois Android démarré, PolyDroid écrit puis vérifie les réglages sécurisés `autofill_service` (vide) et `backup_auto_restore` (0). En cas d’avertissement, vérifier les réglages dans Android. Pour réactiver la saisie automatique, désactiver le mode puis sélectionner le fournisseur dans Android.
+
+Ces réglages ne suppriment aucun compte et ne retirent aucune donnée déjà restaurée. Un compte partagé peut toujours afficher ses mots de passe dans Google ou dans un navigateur. Les applications peuvent aussi utiliser leur propre synchronisation. Pour repartir à zéro, créer une **Nouvelle session** sans compte partagé et éviter le clonage complet qui copie les données. Le système hôte et le noyau restent communs.
+
+PolyDroid vérifie le dossier de données et la session signalée par Waydroid. Chaque session a ses dossiers XDG de données, configuration, état et cache. Le mode privé a priorité sur le réglage de partage de texte commun.
+
+Les profils de démarrage, limites de ressources et réglages réseau utilisent une autorisation Linux temporaire commune au serveur local. Elle expire après 30 minutes sans opération privilégiée ou à l’arrêt du serveur. Fermer un onglet peut laisser le serveur actif. Pour la révoquer, ouvrir **Préférences → Verrouiller maintenant**. Aucun mot de passe n’est enregistré. Le clonage nécessitant une copie privilégiée et la console root demandent une autorisation distincte.

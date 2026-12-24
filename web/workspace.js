@@ -689,6 +689,14 @@ function netView() {
     ),
   );
 }
+function privacyToggle(key, enabled) {
+  return toggle(
+    key,
+    'Confidentialité renforcée',
+    'Au démarrage, coupe le partage automatique du texte et demande à Android de désactiver la saisie automatique et la restauration des applications. Les comptes déjà connectés restent actifs.',
+    enabled,
+  );
+}
 function windowsView() {
   return columns(
     stack(
@@ -707,6 +715,10 @@ function windowsView() {
           'Orientation',
           { auto: 'Automatique', 0: 'Naturelle', 1: '90°', 2: '180°', 3: '270°' },
           P.android?.rotation || 'auto',
+        ) +
+        privacyToggle('privateMode', P.privateMode !== false) +
+        note(
+          'Pour séparer les mots de passe synchronisés, utilise un compte différent par session. Désactiver cette option laisse les réglages de saisie automatique à Android.',
         ) +
         select('clipMode', 'Presse-papiers texte', clipModes, P.clipMode || (P.clipboard ? 'yes' : 'no')) +
         note(
@@ -973,7 +985,8 @@ async function saveTool() {
   if (view === 'windows') {
     P.windowMode = val('windowMode');
     P.multi_windows = P.windowMode === 'separate';
-    P.clipMode = val('clipMode');
+    P.privateMode = flag('privateMode');
+    P.clipMode = P.privateMode ? 'no' : val('clipMode');
     P.clipboard = P.clipMode !== 'no';
     P.android = { ...P.android, rotation: val('rotation') };
   }
@@ -1170,6 +1183,16 @@ for (const k of [
 document.addEventListener('change', (e) => {
   const k = e.target.id;
   if (k === 'rootMode' && view === 'access' && !dialog.open) rootInfo();
+  if (k === 'privateMode') {
+    $('#clipMode').disabled = flag(k);
+    if (flag(k)) $('#clipMode').value = 'no';
+  }
+  if (k === 'newPrivate') {
+    $('#newClip').disabled = flag(k);
+    $('#newAccounts').disabled = flag(k);
+    $('#newClip').value = flag(k) ? 'no' : prefs.defaults.clipMode || 'no';
+    $('#newAccounts').value = flag(k) ? '' : (prefs.defaults.accounts || []).join(', ');
+  }
   if (k === 'scope') {
     $('#categories').replaceChildren();
     task(searchMarket(0));

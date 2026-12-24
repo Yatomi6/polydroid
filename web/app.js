@@ -189,7 +189,7 @@ function home() {
  ${kv('Système', edition(), button('system', 'Gérer'))}
  ${kv('Root Android', rootOptions[P.root || 'inherit'], button('access', 'Configurer'))}
  ${kv('Affichage', resolution() + (P.dpi ? ' · ' + P.dpi + ' dpi' : ''), button('device', 'Modifier'))}
- ${kv('Presse-papiers', clipModes[P.clipMode || (P.clipboard ? 'yes' : 'no')], button('windows', 'Modifier'))}
+ ${kv('Presse-papiers', P.privateMode !== false ? 'Désactivé · confidentialité renforcée' : clipModes[P.clipMode || (P.clipboard ? 'yes' : 'no')], button('windows', 'Modifier'))}
  ${kv('Stockage', inst.size_label + ' utilisés · ' + inst.backups_count + (inst.backups_count > 1 ? ' sauvegardes' : ' sauvegarde'), button('backup', 'Sauvegarder', 'archive', '', !inst.can_backup))}
  <div class="spread" style="margin-top:24px"><h2>Accès rapide</h2></div>
  <div class="row" style="margin-top:14px">${button('apps', 'Ajouter des APK', 'upload', 'outline')}${button('macros', 'Créer une macro', 'activity', 'outline')}${button('files', 'Fichiers', 'folder', 'outline')}${button('access', 'Modules', 'shield', 'outline')}${button('speed', 'Performances', 'cpu', 'outline')}${button('net', 'Réseau', 'wifi', 'outline')}${button('debug', 'Diagnostic', 'terminal', 'outline')}</div></div></div>
@@ -219,7 +219,7 @@ function system() {
   return `<div class="split"><div><h2>Image Android</h2><div class="stack">${select('os', 'Édition', { ...editions, host: imageName() }, P.os || 'host')}</div><div id="osInfo">${osInfo(P.os)}</div>
  ${inst.last_started_at ? note('Le système est fixé après le premier démarrage. Créez une autre session pour changer d’image.') : ''}
  ${rootPicker(P.os, P.root)} <h2>Intégration</h2>
- ${select('systemClip', 'Presse-papiers texte', clipModes, P.clipMode || (P.clipboard ? 'yes' : 'no'))}
+ ${P.privateMode !== false ? button('windows', 'Confidentialité renforcée · modifier', 'shield') : ''}${select('systemClip', 'Presse-papiers texte', clipModes, P.clipMode || (P.clipboard ? 'yes' : 'no'))}
  ${toggle('suspend', 'Mise en veille', 'Suspendre Android en cas d’inactivité.', P.suspend ?? true)}
  <div class="stack">${field('fake_touch', 'Souris tactile', P.fake_touch, 'text', 'placeholder="com.exemple.*"')}${field('fake_wifi', 'Wi-Fi simulé', P.fake_wifi, 'text', 'placeholder="com.exemple.*"')}</div><p>Paquets séparés par des virgules ou * pour toutes les applications.</p></div>
  <div><h2>Composants système</h2><p>Ces choix s’appliquent aux paquets présents dans l’image via ADB. Désactiver les services Google peut perturber vos applications.</p>
@@ -271,7 +271,7 @@ function collect() {
   if (view === 'system') {
     P.os = $('#os').value;
     P.root = $('#rootMode').value;
-    P.clipMode = val('systemClip');
+    P.clipMode = P.privateMode !== false ? 'no' : val('systemClip');
     P.clipboard = P.clipMode !== 'no';
     if (val('rootMode') !== 'magisk') P.zygisk = 'keep';
     for (const k of ['suspend']) P[k] = $('#' + k).checked;
@@ -571,7 +571,17 @@ async function render() {
     timeline();
     bindShot();
   }
-  if (view === 'system') $('#os').disabled = !!inst.os_locked;
+  if (view === 'windows' && flag('privateMode')) {
+    $('#clipMode').disabled = true;
+    $('#clipMode').value = 'no';
+  }
+  if (view === 'system') {
+    $('#os').disabled = !!inst.os_locked;
+    if (P.privateMode !== false) {
+      $('#systemClip').disabled = true;
+      $('#systemClip').value = 'no';
+    }
+  }
 }
 async function create(initial = {}) {
   const d = prefs.defaults;
@@ -590,7 +600,7 @@ async function create(initial = {}) {
  ${num('count', 'Nombre de sessions', 1, 1, 16)}${rootPicker(os, initial.root || prefs.newRoot || 'inherit')}${select('newZ', 'Zygisk avec Magisk', { keep: 'Conserver', on: 'Activer', off: 'Désactiver' }, initial.zygisk || 'keep')}
  ${common.image ? toggle('newWall', 'Utiliser le fond commun', '', d.wallpaper === 'default') : ''}
  ${libraryChoices(lib)}
- ${select('newClip', 'Partage du texte', clipModes, d.clipMode || 'no')}${select('newWin', 'Fenêtres', windowModes, initial.windowMode || d.windowMode || 'unified')}${field('newAccounts', 'Comptes à connecter dans Android', (d.accounts || []).join(', '))}
+ ${privacyToggle('newPrivate', true)}${select('newClip', 'Partage du texte', clipModes, 'no')}${select('newWin', 'Fenêtres', windowModes, initial.windowMode || d.windowMode || 'unified')}${field('newAccounts', 'Comptes à connecter dans Android', '')}
  ${field('firstFiles', 'APK à installer au premier démarrage', '', 'file', 'accept=".apk" multiple')}</div>`,
     async () => {
       const files = [...$('#firstFiles').files];
@@ -606,14 +616,17 @@ async function create(initial = {}) {
           root,
           zygisk: root === 'magisk' ? val('newZ') : 'keep',
           wallpaper: flag('newWall') ? 'default' : 'android',
-          clipMode: val('newClip'),
-          clipboard: val('newClip') !== 'no',
+          privateMode: flag('newPrivate'),
+          clipMode: flag('newPrivate') ? 'no' : val('newClip'),
+          clipboard: !flag('newPrivate') && val('newClip') !== 'no',
           windowMode: val('newWin'),
           multi_windows: val('newWin') === 'separate',
-          accounts: val('newAccounts')
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean),
+          accounts: flag('newPrivate')
+            ? []
+            : val('newAccounts')
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean),
         },
       });
       dialog.close();
@@ -639,6 +652,7 @@ async function create(initial = {}) {
     },
     'Créer',
   );
+  $('#newClip').disabled = $('#newAccounts').disabled = true;
   for (const el of dialog.querySelectorAll('[name=libItem]'))
     el.checked = prefs.preinstall.includes(el.value);
   rootInfo();
@@ -749,7 +763,14 @@ async function run(action) {
   if (op === 'new') return create();
   if (op === 'refresh') return refresh();
   if (op === 'edit') return edit();
-  if (op === 'settings')
+  if (op === 'lockAdmin') {
+    await hub('lock-admin');
+    dialog.close();
+    toast('Autorisation administrateur fermée.');
+    return;
+  }
+  if (op === 'settings') {
+    await updateCfg();
     return modal(
       'Préférences',
       toggle(
@@ -757,13 +778,21 @@ async function run(action) {
         'Ne pas déranger',
         'Suspendre les notifications Omarchy pendant la session.',
         overview.settings.dnd_on_start,
-      ),
+      ) +
+        section(
+          'Autorisation Linux',
+          'Le profil de démarrage, les performances et le réseau partagent une autorisation pendant 30 minutes sans action privilégiée. Aucun mot de passe enregistré.',
+        ) +
+        (cfg.adminActive
+          ? button('lockAdmin', 'Verrouiller maintenant', 'shield', 'outline')
+          : note('Verrouillée. La prochaine action privilégiée demandera une autorisation.')),
       async () => {
         await api('/api/settings', { dnd_on_start: $('#dnd').checked });
         await refresh();
       },
       'Enregistrer',
     );
+  }
   if (op === 'more')
     return modal(
       'Options de session',

@@ -1,8 +1,8 @@
 """Version 3 local operations shared by the interface and the agent CLI."""
 
 from pathlib import Path
-import json, re, os, subprocess, shutil, urllib.parse
-from . import android, studio, store, library, fleet
+import re, os, subprocess, shutil, urllib.parse
+from . import admin, android, studio, store, library, fleet
 from .studio import require, adb_run
 from .util import atomic_write_json, read_json, ensure_private_dir
 
@@ -24,20 +24,11 @@ def limits(e, i, kind, config):
         )
     check = studio.session_guard(e, i)
     check()
-    proc = subprocess.run(
-        [
-            "/usr/bin/pkexec",
-            "/usr/bin/python3",
-            "-I",
-            str(studio.ROOT / "scripts/session_limits.py"),
-            json.dumps(args),
-        ],
-        capture_output=True,
-        timeout=160,
-        text=True,
-    )
-    require(not proc.returncode, proc.stderr[-360:] or "Autorisation système annulée.")
-    return proc.stdout
+    try:
+        with admin.session.request("limits", args) as result:
+            return result["text"]
+    except RuntimeError as err:
+        require(False, str(err))
 
 
 def shares(e, i, op, b):
@@ -149,8 +140,13 @@ def clip(e, i, op, b):
 
 def dispatch(e, op, b):
     i = b.get("id")
+    if op == "lock-admin":
+        with e._exclusive("verrouillage"):
+            admin.session.close()
+        return {}
     if op == "config":
         return dict(
+            adminActive=admin.session.active(),
             prefs=fleet.preferences(e),
             roms=fleet.catalog(e),
             components=studio.PACKAGES,

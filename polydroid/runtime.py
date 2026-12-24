@@ -49,6 +49,8 @@ class WaydroidRuntime:
         env = os.environ.copy()
         if xdg_data_home is not None:
             env["XDG_DATA_HOME"] = str(xdg_data_home)
+            for name in ("CONFIG", "STATE", "CACHE"):
+                env[f"XDG_{name}_HOME"] = str(Path(xdg_data_home) / (".xdg-" + name.lower()))
         return env
 
     def run(

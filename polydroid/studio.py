@@ -2,7 +2,6 @@
 
 import base64
 import contextlib
-import json
 import os
 from pathlib import Path
 import re
@@ -152,7 +151,13 @@ def validate(p, meta):
     )
     for key in ("android", "resources", "network"):
         require(isinstance(p.get(key, {}), dict), "Profil invalide")
-    for key in ("clipboard", "multi_windows", "reverse_scrolling", "suspend"):
+    for key in (
+        "privateMode",
+        "clipboard",
+        "multi_windows",
+        "reverse_scrolling",
+        "suspend",
+    ):
         if key in p:
             require(type(p[key]) is bool, "Option invalide")
     for key in ("width", "height", "dpi"):
@@ -234,37 +239,60 @@ def boot(p):
     ):
         yield
         return
-    args = json.dumps(
-        dict(
-            os=variant,
-            device=p.get("device"),
-            hardware=p.get("hardware", {}),
-            clean=root == "clean",
-        )
+    from .admin import session
+
+    args = dict(
+        os=variant,
+        device=p.get("device"),
+        hardware=p.get("hardware", {}),
+        clean=root == "clean",
     )
-    with subprocess.Popen(
+    with session.request("boot", args):
+        yield
+
+
+def check_storage(e, i):
+    data = e._data_dir(i)
+    for folder in (e._inst_dir(i), e._xdg_dir(i), data.parent, data):
+        require(
+            not folder.is_symlink() and not folder.is_mount(),
+            "Dossier de session redirigé ou monté. Démarrage refusé.",
+        )
+    if not data.exists():
+        return
+    standard = (
+        Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+        / "waydroid/data"
+    )
+    others = [e._data_dir(meta["id"]) for meta in e._load_all_meta() if meta["id"] != i]
+    for other in [standard, *others]:
+        require(
+            not other.exists() or not data.samefile(other),
+            "Données Android partagées. Démarrage refusé.",
+        )
+
+
+def privacy(e, i):
+    if Path(e.runtime.binary).resolve() != Path("/usr/bin/waydroid").resolve():
+        return
+    session_guard(e, i)()
+    result = subprocess.run(
         [
-            "/usr/bin/pkexec",
             "/usr/bin/python3",
             "-I",
-            str(ROOT / "scripts/boot_profile.py"),
-            args,
+            str(ROOT / "scripts/guest_privacy.py"),
+            str(e._data_dir(i)),
         ],
+        env=e.runtime._env(e._xdg_dir(i)),
+        timeout=30,
+        capture_output=True,
         text=True,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    ) as proc:
-        try:
-            if proc.stdout.readline().strip() != "ready":
-                raise RuntimeError("Autorisation système annulée")
-            yield
-        finally:
-            proc.stdin.close()
-            if proc.wait():
-                raise RuntimeError(
-                    proc.stderr.read()[-350:] or "Échec de préparation du profil"
-                )
+    )
+    require(
+        result.returncode == 0,
+        "Confidentialité Android non confirmée. "
+        + (result.stderr[-220:] or f"Code {result.returncode}"),
+    )
 
 
 def session_guard(e, i):
@@ -399,20 +427,28 @@ def after_start(e, meta):
         "fake_touch",
         "fake_wifi",
     )
-    if not any(
-        k in p
-        for k in (
-            *props,
-            "dpi",
-            "components",
-            "android",
-            "startShizuku",
-            "network",
-            "resources",
-            "zygisk",
-            "adbMode",
+    protect = (
+        p.get("privateMode", True)
+        and Path(e.runtime.binary).resolve() == Path("/usr/bin/waydroid").resolve()
+    )
+    if (
+        not protect
+        and not any(
+            k in p
+            for k in (
+                *props,
+                "dpi",
+                "components",
+                "android",
+                "startShizuku",
+                "network",
+                "resources",
+                "zygisk",
+                "adbMode",
+            )
         )
-    ) and not any(queue_path(e, i).glob("*.apk*")):
+        and not any(queue_path(e, i).glob("*.apk*"))
+    ):
         return []
     check = session_guard(e, i)
     deadline = time.monotonic() + 100
@@ -428,6 +464,11 @@ def after_start(e, meta):
     else:
         return ["Android encore en démarrage. Relancez l’application des réglages."]
     errors = []
+    if protect:
+        try:
+            privacy(e, i)
+        except Exception as exc:
+            errors.append(str(exc))
     for key in props:
         if key in p:
             value = (

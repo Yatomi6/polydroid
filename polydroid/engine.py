@@ -952,11 +952,15 @@ class Engine:
                     else:
                         dnd_warning = "Notifications Omarchy : shell Omarchy indisponible."
 
+                studio.check_storage(self, instance_id)
                 ensure_private_dir(xdg / "waydroid" / "data")
                 profile = studio.validate(meta.get("studio", {}), meta)
                 with studio.boot(profile):
                     wallpaper.apply(self,instance_id,profile)
-                    proc = self.runtime.start_session_process(xdg, log_path, profile.get("clipMode",profile.get("clipboard", False)))
+                    clipboard = "no" if profile.get("privateMode", True) else profile.get(
+                        "clipMode", profile.get("clipboard", False)
+                    )
+                    proc = self.runtime.start_session_process(xdg, log_path, clipboard)
                     with self._state_lock:
                         self._procs[instance_id] = proc
                     st = self.runtime.wait_until_running()
@@ -967,6 +971,7 @@ class Engine:
                         message += " Dernières lignes : " + " | ".join(tail.splitlines())
                     raise RuntimeError(message)
 
+                studio.session_guard(self, instance_id)()
                 started_at = utcnow_iso()
                 active_record = {
                     "instance_id": instance_id,
@@ -1388,7 +1393,7 @@ class Engine:
             meta = self._load_meta(instance_id)
             self._ensure_running(meta)
             if meta.get("studio",{}).get("windowMode")=="unified" and self.runtime.binary=="/usr/bin/waydroid":
-                studio.session_guard(self,instance_id)()
+                studio.session_guard(self, instance_id)()
                 result=subprocess.run(["/usr/bin/python3",str(studio.ROOT/"scripts/unified.py"),"app","launch",package],env=self.runtime._env(self._xdg_dir(instance_id)),capture_output=True,timeout=35,text=True)
                 ok,message=result.returncode==0,result.stderr
             else:
